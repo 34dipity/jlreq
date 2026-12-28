@@ -8054,6 +8054,63 @@ fn sample_engine_rejects_an_oversize_input_line() {
 }
 
 #[test]
+fn wire_document_runner_names_the_mismatched_case_and_field() -> io::Result<()> {
+    let suite = include_str!("../suite.ndjson")
+        .lines()
+        .map(parse_json)
+        .collect::<Result<Vec<_>, _>>()?;
+    for (id, pointer, wrong, path) in [
+        (
+            "2.6.2/physical-page-label-exceptions",
+            "/spreads/0/pages/0/page_number/text",
+            json!("2"),
+            r#"$["spreads"][0]["pages"][0]["page_number"]["text"]"#,
+        ),
+        (
+            "2.3.1/three-pages-in-two-spreads-horizontal",
+            "/lines/0/x",
+            json!(1),
+            r#"$["lines"][0]["x"]"#,
+        ),
+        (
+            "4.4.6/single-column-table-refusal",
+            "/refusal/block_id",
+            json!("plate"),
+            r#"$["refusal"]["block_id"]"#,
+        ),
+    ] {
+        let mut case = suite
+            .iter()
+            .find(|item| item["id"] == id)
+            .expect("published document")
+            .clone();
+        let field = case["expected"]
+            .pointer_mut(pointer)
+            .expect("response field");
+        assert_ne!(*field, wrong);
+        *field = wrong;
+        let output = with_suite(
+            "document-mismatch",
+            format!("{case}\n").as_bytes(),
+            |file| {
+                conformance()
+                    .args(["run", "--verbose"])
+                    .arg(wire_engine().get_program())
+                    .arg(file)
+                    .output()
+            },
+        )?;
+        let error = utf8(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{error}");
+        assert!(
+            error.starts_with(&format!("DIFF {id} path={path} ")),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn runner_returns_one_when_an_engine_differs() {
     let mut case: Value = parse_json(
         include_str!("../suite.ndjson")
