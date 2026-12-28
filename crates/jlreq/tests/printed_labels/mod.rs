@@ -191,3 +191,44 @@ fn printed_labels_replay_measured_heads_and_generated_folios() -> Result<(), Fix
     );
     Ok(())
 }
+
+#[test]
+fn printed_labels_place_vertical_text_along_both_fore_edges() -> Result<(), FixtureError> {
+    use jlreq::LabelPosition::ForeEdge;
+    let fonts = fonts()?;
+    let format = page_format(16.0, 12, 2, 1)?
+        .with_line_gap(4.0)?
+        .with_column_gap(0.0)?;
+    let mut builder = DocumentBuilder::new("日\n本\n語");
+    builder.page_labels(
+        jlreq::PageLabels::new(FontSize::try_new(8.0)?)
+            .with_running_heads("節", Some("章"))?
+            .with_positions(ForeEdge, ForeEdge),
+    );
+    let book = builder.build()?;
+    let options = LayoutOptions::for_pages(format).with_writing_mode(WritingMode::VerticalRl);
+    let layout = jlreq::layout_document(&book, &fonts, options.clone())?;
+    ensure_eq!(layout.pages().len(), 2);
+    for (page, x) in layout.pages().iter().zip([-768, 2560]) {
+        let title = page
+            .running_head()
+            .ok_or_else(|| FixtureError::Mismatch("vertical head".into()))?;
+        let folio = page
+            .page_number()
+            .ok_or_else(|| FixtureError::Mismatch("vertical folio".into()))?;
+        ensure_eq!(title.line().writing_mode(), WritingMode::VerticalRl);
+        ensure_eq!(title.line().bounds().exact(), (x, 4096, 512, 512));
+        let glyph = title
+            .line()
+            .glyphs()
+            .first()
+            .ok_or_else(|| FixtureError::Mismatch("head character".into()))?;
+        ensure_eq!(glyph.cell_bounds().exact(), (x, 4096, 512, 512));
+        ensure!(layout.font(glyph.font_id()).is_some());
+        let (_, y, _, h) = folio.line().bounds().exact();
+        ensure_eq!(y.checked_add(h), Some(7168));
+    }
+    let saved = jlreq::replay::write(&book, &options, &fonts);
+    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    Ok(())
+}
