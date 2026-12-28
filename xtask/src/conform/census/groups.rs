@@ -4,9 +4,14 @@
 //! Validate the probe registry before using any name to capture responses.
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::fs::File;
 use std::io;
+use std::path::Path;
+use std::process::Stdio;
 
 use super::invalid;
+use crate::{command, write};
 
 pub(super) fn kinds(list: &str) -> io::Result<Vec<&str>> {
     let groups: Vec<_> = list.lines().collect();
@@ -30,4 +35,29 @@ pub(super) fn kinds(list: &str) -> io::Result<Vec<&str>> {
         }
     }
     Ok(groups)
+}
+
+pub(super) fn capture(
+    executable: &str,
+    args: &[&str],
+    input: Option<&Path>,
+    output: &Path,
+) -> io::Result<()> {
+    let source = match input {
+        Some(path) => Stdio::from(File::open(path)?),
+        None => Stdio::null(),
+    };
+    let status = command(OsStr::new(executable), &[])
+        .args(args)
+        .stdin(source)
+        .stdout(write::capture_file(output)?)
+        .status()
+        .map_err(|error| io::Error::new(error.kind(), format!("{executable}: {error}")))?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "{executable} failed with {status} writing {}",
+            output.display()
+        )));
+    }
+    Ok(())
 }

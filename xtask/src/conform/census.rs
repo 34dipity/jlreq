@@ -18,7 +18,7 @@ mod report;
 mod revision;
 
 use engines::parse as engines;
-use groups::kinds;
+use groups::{capture, kinds};
 use report::render;
 use revision::revision;
 
@@ -372,6 +372,25 @@ mod tests {
         assert!(
             matches!(super::revision(&root.join("Cargo.toml")), Err(error) if error.to_string().contains("git"))
         );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserve_the_engine_failure_even_if_it_prints_an_answer() -> io::Result<()> {
+        let work = write::Scratch::new("census-captures", &[("requests", "one\ntwo\n")])?;
+        let source = work.path().join("requests");
+        let target = work.path().join("answers");
+        let result = super::capture(
+            "sh",
+            &["-c", "read -r first; echo \"$first\"; exit 7"],
+            Some(&source),
+            &target,
+        );
+        assert!(matches!(result, Err(error) if error.to_string().contains('7')));
+        assert_eq!(std::fs::read_to_string(&target)?, "one\n");
+        super::capture("sh", &["-c", "echo done"], None, &target)?;
+        assert_eq!(std::fs::read_to_string(target)?, "done\n");
         Ok(())
     }
 }
