@@ -828,6 +828,16 @@ A difference, duplicate, missing or unexpected ID, malformed record, or file err
 For each difference, `target/census/<kind>.haskell.diff` identifies the request and the first field that differs.
 
 `just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
-The [committed summary](../generated/conformance-summary.md) covers only the engines in its header.
+The build and the comparison read the same list of engines from `target/census/engines.txt`.
+The command rejects identical executables and compares labels without regard to case.
+For each pair of engines and each kind, `xtask census-all` counts each request ID once when any field differs.
+The file `target/census/<kind>.<first>-<second>.diff` gives the first difference and both responses for each such ID.
+
+The command prints the Git revision and writes it with the counts to `target/census/conformance-run.md`.
+A `-dirty` suffix marks a checkout with local changes.
+A difference fails the check after the report lists all pairs and totals.
+An invalid stream or a failed engine stops the run without reporting agreement.
+
+The [committed summary](../generated/conformance-summary.md) omits the revision so unrelated commits leave the figures unchanged.
 Replace it with `target/census/conformance-summary.md` only after all six pairs agree on the same revision and the only failure reports a stale summary.
 Run `just census-all` again to verify the updated summary.
