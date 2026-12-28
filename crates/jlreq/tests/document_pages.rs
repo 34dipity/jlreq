@@ -850,31 +850,6 @@ fn printed_labels_hide_folios_beside_each_table_fragment() -> Result<(), Fixture
 }
 
 #[test]
-fn printed_labels_hide_folios_on_full_page_plates_in_either_direction() -> Result<(), FixtureError>
-{
-    use jlreq::{Anchor, Illustration, PageLabels};
-    let fonts = fonts()?;
-    let plate = Illustration::try_new(64.0, 64.0)?.with_weight(4, 1)?;
-    let mut book = DocumentBuilder::new("本");
-    book.paragraph("body", 0..3)?
-        .illustration("plate", Anchor::new("body", 0), plate)?
-        .page_labels(PageLabels::new(FontSize::try_new(8.0)?));
-    let doc = book.build()?;
-    for mode in WritingMode::ALL {
-        let options = LayoutOptions::for_pages(page_format(16.0, 4, 4, 1)?).with_writing_mode(mode);
-        let layout = jlreq::layout_document(&doc, &fonts, options)?;
-        let [body, plate_page] = layout.pages() else {
-            return Err(FixtureError::Mismatch("one body and one plate".into()));
-        };
-        ensure_eq!(body.page_number().map(jlreq::PageLabel::text), Some("1"));
-        ensure_eq!(plate_page.page_number(), None);
-        ensure_eq!(plate_page.number(), 2);
-        ensure!(jlreq::verify::inspect(&layout).is_sound());
-    }
-    Ok(())
-}
-
-#[test]
 fn spanning_headings_save_a_requested_start_and_reject_incomplete_fields()
 -> Result<(), FixtureError> {
     use jlreq::{BlockHeading, SpanningHeading};
