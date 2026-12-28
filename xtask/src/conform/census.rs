@@ -104,22 +104,20 @@ fn validate_ids(arguments: &[String]) -> io::Result<Vec<String>> {
     Ok(Vec::new())
 }
 
-fn run(arguments: &[String]) -> io::Result<Vec<String>> {
-    let [requests, left, right, report] = arguments else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: census REQUESTS LEFT RIGHT DIFF",
-        ));
-    };
-    let requests = request_ids(requests)?;
+fn compare(
+    requests: &BTreeSet<String>,
+    left: &str,
+    right: &str,
+    report: &Path,
+) -> io::Result<usize> {
     let mut reference = BTreeMap::new();
-    answers(left, &requests, |id, line, _| {
+    answers(left, requests, |id, line, _| {
         reference.insert(id.to_owned(), line);
         Ok(())
     })?;
-    let mut output = BufWriter::new(write::capture_file(Path::new(report))?);
+    let mut output = BufWriter::new(write::capture_file(report)?);
     let mut mismatches = 0_usize;
-    answers(right, &requests, |id, line, value| {
+    answers(right, requests, |id, line, value| {
         let expected = reference
             .remove(id)
             .ok_or_else(|| invalid(format!("{left}: missing response ID {id}")))?;
@@ -133,6 +131,18 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         Ok(())
     })?;
     output.flush()?;
+    Ok(mismatches)
+}
+
+fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [requests, left, right, report] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census REQUESTS LEFT RIGHT DIFF",
+        ));
+    };
+    let requests = request_ids(requests)?;
+    let mismatches = compare(&requests, left, right, Path::new(report))?;
     let count = requests.len();
     let summary = format!("{count} requests, {mismatches} differing responses in {report}");
     if mismatches == 0 {
@@ -140,5 +150,42 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         Ok(Vec::new())
     } else {
         Ok(vec![summary])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BTreeSet, PROTOCOL, SPECIFICATION, compare, io, write};
+
+    fn answer(id: &str, advances: [u32; 2]) -> String {
+        format!(
+            "{{\"id\":\"{id}\",\"protocol\":\"{PROTOCOL}\",\"spec\":\"{SPECIFICATION}\",\"response\":{{\"advances\":{advances:?}}}}}\n"
+        )
+    }
+
+    #[test]
+    fn count_each_differing_answer_once_even_when_several_fields_change() -> io::Result<()> {
+        let left = [
+            answer("a", [1, 5]),
+            answer("b", [2, 4]),
+            answer("c", [3, 7]),
+        ]
+        .concat();
+        let right = [
+            answer("c", [7, 3]),
+            answer("b", [2, 4]),
+            answer("a", [5, 1]),
+        ]
+        .concat();
+        let work = write::Scratch::new("count-census", &[("left", &left), ("right", &right)])?;
+        let requests = BTreeSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()]);
+        let path = |name: &str| work.path().join(name).display().to_string();
+        let diff = work.path().join("changes");
+        let changed = compare(&requests, &path("left"), &path("right"), &diff)?;
+        assert_eq!(changed, 2);
+        let details = std::fs::read_to_string(diff)?;
+        assert_eq!(details.matches("$.response.advances[0]").count(), 2);
+        assert!(!details.contains("\"id\":\"b\""));
+        Ok(())
     }
 }
