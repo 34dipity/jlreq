@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{self, BufRead as _, BufReader, BufWriter, Write as _};
+use std::io::{self, BufRead as _, BufReader, BufWriter, Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 
 use super::{Json, PROTOCOL, SPECIFICATION, difference};
@@ -47,31 +47,46 @@ fn invalid(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+fn next_line(reader: &mut BufReader<File>, byte: &mut u64) -> io::Result<Option<(String, bool)>> {
+    let mut line = String::new();
+    let read = reader.read_line(&mut line)?;
+    if read == 0 {
+        return Ok(None);
+    }
+    *byte = byte
+        .checked_add(u64::try_from(read).map_err(io::Error::other)?)
+        .ok_or_else(|| invalid("byte position overflow".to_owned()))?;
+    let terminated = line.ends_with('\n');
+    if terminated {
+        line.pop();
+        if line.ends_with('\r') {
+            line.pop();
+        }
+    }
+    Ok(Some((line, terminated)))
+}
+
 fn records(
     path: &str,
     key: &str,
-    mut accept: impl FnMut(&str, String, &Json) -> io::Result<()>,
-) -> io::Result<BTreeSet<String>> {
+    mut accept: impl FnMut(&str, String, &Json, u64) -> io::Result<()>,
+) -> io::Result<(BTreeSet<String>, BufReader<File>)> {
     let mut ids = BTreeSet::new();
     let input = File::open(path)
         .map_err(|error| io::Error::new(error.kind(), format!("{path}: {error}")))?;
     let mut reader = BufReader::new(input);
     let mut number = 0_usize;
+    let mut position = 0;
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        let start = position;
+        let Some((line, terminated)) = next_line(&mut reader, &mut position)? else {
             break;
-        }
+        };
         number = number
             .checked_add(1)
             .ok_or_else(|| invalid(format!("{path}: line number overflow")))?;
         let at = format!("{path}:{number}");
-        if line.ends_with('\n') {
-            line.pop();
-            if line.ends_with('\r') {
-                line.pop();
-            }
-        } else if key == "response" {
+        if !terminated && key == "response" {
             return Err(invalid(format!("{at}: missing line feed after response")));
         }
         let value = Json::parse(&line)
@@ -91,30 +106,30 @@ fn records(
         if !ids.insert(id.to_owned()) {
             return Err(invalid(format!("{at}: duplicate {key} ID {id}")));
         }
-        accept(id, line, &value)?;
+        accept(id, line, &value, start)?;
     }
-    Ok(ids)
+    Ok((ids, reader))
 }
 
 fn answers(
     path: &str,
     requests: &BTreeSet<String>,
-    mut accept: impl FnMut(&str, String, &Json) -> io::Result<()>,
-) -> io::Result<()> {
-    let seen = records(path, "response", |id, line, value| {
+    mut accept: impl FnMut(&str, String, &Json, u64) -> io::Result<()>,
+) -> io::Result<BufReader<File>> {
+    let (seen, reader) = records(path, "response", |id, line, value, start| {
         if !requests.contains(id) {
             return Err(invalid(format!("{path}: unexpected response ID {id}")));
         }
-        accept(id, line, value)
+        accept(id, line, value, start)
     })?;
     if let Some(id) = requests.difference(&seen).next() {
         return Err(invalid(format!("{path}: missing response ID {id}")));
     }
-    Ok(())
+    Ok(reader)
 }
 
 fn request_ids(path: &str) -> io::Result<BTreeSet<String>> {
-    let requests = records(path, "request", |_, _, _| Ok(()))?;
+    let (requests, _) = records(path, "request", |_, _, _, _| Ok(()))?;
     if requests.is_empty() {
         return Err(invalid("empty request stream".to_owned()));
     }
@@ -129,9 +144,23 @@ fn validate_ids(arguments: &[String]) -> io::Result<Vec<String>> {
         ));
     };
     let requests = request_ids(requests)?;
-    answers(stream, &requests, |_, _, _| Ok(()))?;
+    answers(stream, &requests, |_, _, _, _| Ok(()))?;
     println!("{stream}: {} request IDs", requests.len());
     Ok(Vec::new())
+}
+
+/// Keep the open file and index the original byte positions, including both bytes of each CRLF.
+fn response_offsets(
+    path: &str,
+    requests: &BTreeSet<String>,
+) -> io::Result<(BTreeMap<String, u64>, BufReader<File>)> {
+    let mut offsets = BTreeMap::new();
+    let mut reader = answers(path, requests, |id, _, _, start| {
+        offsets.insert(id.to_owned(), start);
+        Ok(())
+    })?;
+    reader.rewind()?;
+    Ok((offsets, reader))
 }
 
 fn compare(
@@ -140,18 +169,24 @@ fn compare(
     right: &str,
     report: &Path,
 ) -> io::Result<usize> {
-    let mut reference = BTreeMap::new();
-    answers(left, requests, |id, line, _| {
-        reference.insert(id.to_owned(), line);
-        Ok(())
-    })?;
+    let (mut offsets, mut reference) = response_offsets(left, requests)?;
+    let mut position = 0;
     let mut output = BufWriter::new(write::capture_file(report)?);
     let mut mismatches = 0_usize;
-    answers(right, requests, |id, line, value| {
-        let expected = reference
+    answers(right, requests, |id, line, value, _| {
+        let start = offsets
             .remove(id)
             .ok_or_else(|| invalid(format!("{left}: missing response ID {id}")))?;
+        if position != start {
+            position = reference.seek(SeekFrom::Start(start))?;
+        }
+        let Some((expected, true)) = next_line(&mut reference, &mut position)? else {
+            return Err(invalid(format!("{left}: incomplete response for {id}")));
+        };
         let parsed = Json::parse(&expected).map_err(|error| invalid(error.message()))?;
+        if parsed.get("id").and_then(Json::as_text) != Some(id) {
+            return Err(invalid(format!("{left}: ID changed at byte {start}")));
+        }
         if let Some(field) = difference(&parsed, value, &[], "$") {
             writeln!(output, "{id} {field}\n< {expected}\n> {line}")?;
             mismatches = mismatches
@@ -355,6 +390,32 @@ mod tests {
         format!(
             "{{\"id\":\"{id}\",\"protocol\":\"{PROTOCOL}\",\"spec\":\"{SPECIFICATION}\",\"response\":{{\"advances\":{advances:?}}}}}\n"
         )
+    }
+
+    #[test]
+    fn index_answers_by_byte_position_across_crlf_and_utf8() {
+        let first = answer("日", [1, 5]).replace('\n', "\r\n");
+        let second = answer("月", [2, 4]);
+        let left = format!("{first}{second}");
+        let right = format!("{second}{}", answer("日", [2, 5]));
+        let work = write::Scratch::new("positions", &[("left", &left), ("right", &right)])
+            .expect("responses");
+        let path = |name: &str| work.path().join(name).display().to_string();
+        let requests = BTreeSet::from(["日".to_owned(), "月".to_owned()]);
+        let (offsets, _) = super::response_offsets(&path("left"), &requests).expect("index");
+        assert_eq!(offsets.get("日"), Some(&0));
+        let next = u64::try_from(first.len()).expect("byte position");
+        assert_eq!(offsets.get("月"), Some(&next));
+
+        let diff = work.path().join("changes");
+        let count = compare(&requests, &path("left"), &path("right"), &diff).expect("pair count");
+        assert_eq!(count, 1);
+        let report = std::fs::read_to_string(diff).expect("report");
+        assert!(report.ends_with(&format!(
+            "< {}\n> {}",
+            first.trim_end(),
+            answer("日", [2, 5])
+        )));
     }
 
     #[test]
