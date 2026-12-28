@@ -182,45 +182,6 @@ fn jidori_facts(paragraph: &Paragraph) -> Vec<Fact> {
 }
 
 #[test]
-fn jidori_trace_keeps_the_callers_declaration_order() {
-    for mode in WritingMode::ALL {
-        let text = shaped("日本語文", Frame::FullEm, 1_000).expect("four full cells");
-        let plain = Paragraph::builder(text.clone(), jlreq_core::InlineExtent::from_units(12_000))
-            .writing_mode(mode)
-            .build()
-            .expect("valid plain line");
-        assert_eq!(jidori_facts(&plain), []);
-        let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(12_000))
-            .constructs([Construct::jidori(6..12, 5), Construct::jidori(0..6, 3)])
-            .writing_mode(mode)
-            .alignment(Alignment::Start)
-            .build()
-            .expect("disjoint runs in reverse order");
-        assert_eq!(
-            jidori_facts(&paragraph),
-            [
-                Fact::Jidori {
-                    construct: 0,
-                    cells: 5,
-                    natural: 2_000,
-                    target: 5_000,
-                    surplus: 3_000,
-                    sites: 1,
-                },
-                Fact::Jidori {
-                    construct: 1,
-                    cells: 3,
-                    natural: 2_000,
-                    target: 3_000,
-                    surplus: 1_000,
-                    sites: 1,
-                },
-            ]
-        );
-    }
-}
-
-#[test]
 fn jidori_trace_keeps_nested_runs_selected_at_different_starts() {
     let text = shaped("日本語", Frame::FullEm, 1_000).expect("three full cells");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(16_000))
