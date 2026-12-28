@@ -819,9 +819,17 @@ fn runs_engine_suite(justfile: &str, manifest: &Manifest) -> bool {
     let gate = body(&format!("{}:", manifest.gate));
     let milestone = body(&format!("{name}-milestone m: {}", manifest.test));
     let runner = body("_engine-milestone engine m: _target-dir");
+    let list = format!(
+        r#""{}/M$i.ids" >> "$directory/ids.txt""#,
+        engines::MILESTONES
+    );
     gate == [format!(
         r#"just {name}-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/{name}/milestones/CURRENT)""#
     )] && milestone == [format!("just _engine-milestone {name} {{{{ quote(m) }}}}")]
+        && runner
+            .iter()
+            .any(|line| line.starts_with("sed ") && line.ends_with(&list))
+        && runner.contains(&r#"test -s "$directory/ids.txt""#)
         && runner.last()
             == Some(
                 &r#"cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson""#,
@@ -2228,19 +2236,22 @@ mod tests {
                 (gate.as_str(), "    @echo "),
                 (gate.as_str(), "    true # "),
                 (milestone.as_str(), "    just _engine-milestone other "),
+                ("M$i.ids", "M1.ids"),
+                ("M$i.ids", "M$milestone.ids"),
+                ("test -s \"$directory/ids.txt\"", "true"),
                 (
                     "    cargo run --quiet -p jlreq-conformance -- run \"$executable\"",
                     "    true # ",
                 ),
             ] {
                 let changed = justfile.replace(before, after);
+                assert_ne!(changed, justfile);
                 let violations = manifest_violations(&manifests, &changed, read)?;
-                require(
+                assert!(
                     violations
                         .iter()
-                        .any(|message| message.contains(&manifest.gate)),
-                    format!("{name}: accepted {before} => {after}"),
-                )?;
+                        .any(|message| message.contains(&manifest.gate))
+                );
             }
         }
         Ok(())

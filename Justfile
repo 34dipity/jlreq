@@ -823,7 +823,7 @@ _engine-milestone engine m: _target-dir
     : > "$directory/ids.txt"
     i=1
     while [ "$i" -le "$milestone" ]; do
-        sed -e 's/#.*$//' -e 's/[[:space:]]*$//' -e '/^$/d' -e 's|.*|"id":"&",|' "engines/$engine/milestones/M$i.ids" >> "$directory/ids.txt"
+        sed -e 's/#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e 's|.*|"id":"&",|' "crates/jlreq-conformance/milestones/M$i.ids" >> "$directory/ids.txt"
         i=$((i + 1))
     done
     test -s "$directory/ids.txt"
