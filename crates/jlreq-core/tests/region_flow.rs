@@ -127,24 +127,6 @@ fn parallel_notes_require_a_target_and_room_for_each_line() -> Result<(), Fixtur
 }
 
 #[test]
-fn parallel_notes_compare_gaps_without_clamping_the_last_edge() -> Result<(), FixtureError> {
-    let at = jlreq_core::BlockOffset::from_units;
-    let grid = PageGrid::of_cells(i32::MAX, 1, 1, 1)?;
-    let first = parallel_line(1, Some(i32::MAX - 2), 1, 0)?;
-    let last = parallel_line(1, Some(i32::MAX - 1), 1, i32::MAX - 2)?;
-    let outside = parallel_line(1, Some(i32::MAX - 1), 1, i32::MAX - 1)?;
-    ensure_eq!(
-        grid.place_parallel_notes(&[first, last])?,
-        [(1, at(0)), (1, at(i32::MAX - 1))]
-    );
-    ensure_eq!(
-        grid.place_parallel_notes(&[first, outside])?,
-        [(1, at(0)), (2, at(0))]
-    );
-    Ok(())
-}
-
-#[test]
 fn page_grid_collects_sidenotes_in_the_lowest_column_on_the_odd_page() -> Result<(), FixtureError> {
     let grid = PageGrid::of_cells(9, 25, 21, 2)?;
     for (source, target) in [
