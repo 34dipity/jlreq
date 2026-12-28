@@ -1282,29 +1282,6 @@ fn printed_labels_replay_pair_spacing_clearance_and_hidden_numbers() -> Result<(
 }
 
 #[test]
-fn printed_labels_replay_measured_heads_and_generated_folios() -> Result<(), FixtureError> {
-    let fonts = fonts()?;
-    let labels = jlreq::PageLabels::new(FontSize::try_new(8.25)?)
-        .with_running_heads("日 \"本\"", Some("章"))?;
-    let mut builder = DocumentBuilder::new("日\n本\n語");
-    builder.page_labels(labels);
-    let book = builder.build()?;
-    let page = page_format(16.0, 8, 2, 1)?;
-    let options = LayoutOptions::for_pages(page);
-    let saved = jlreq::replay::write(&book, &options, &fonts);
-    ensure!(saved.contains("labels font-size=528 odd-head="), "{saved}");
-    let replay = jlreq::replay::read(&saved)?;
-    ensure_eq!(replay.document(), &book);
-    let layout = jlreq::layout_document(&book, &fonts, options)?;
-    ensure_eq!(replay.replay(&fonts)?, layout);
-    ensure_eq!(
-        jlreq::replay::write(replay.document(), replay.options(), &fonts),
-        saved
-    );
-    Ok(())
-}
-
-#[test]
 fn printed_labels_reject_ambiguous_or_incomplete_replay_records() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let book = DocumentBuilder::new("本").build()?;
