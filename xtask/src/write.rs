@@ -247,7 +247,11 @@ pub(crate) fn job_directory(
     exclusive_directory(&base, check)
 }
 
-fn exclusive_directory(base: &Path, check: impl Fn() -> io::Result<()>) -> io::Result<PathBuf> {
+/// Create a numbered directory without replacing an existing entry.
+pub(crate) fn exclusive_directory(
+    base: &Path,
+    check: impl Fn() -> io::Result<()>,
+) -> io::Result<PathBuf> {
     let mut ordinal = 0_usize;
     loop {
         check()?;

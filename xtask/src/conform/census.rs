@@ -250,9 +250,13 @@ fn record_run(
         let expected = std::fs::read(published);
         write::file(&generated, summary.as_bytes())?;
         if expected? != summary.as_bytes() {
+            let refresh = write::exclusive_directory(&output.join("refresh"), || Ok(()))?;
+            let candidate = refresh.join(SUMMARY);
+            write::file(&refresh.join(RUN_REPORT), measured.as_bytes())?;
+            write::file(&candidate, summary.as_bytes())?;
             findings.push(format!(
                 "{published} is stale, compare it with {}",
-                generated.display()
+                candidate.display()
             ));
         }
     }
@@ -586,6 +590,40 @@ mod tests {
             std::fs::read(generated).expect("measured summary"),
             b"measured"
         );
+    }
+
+    #[test]
+    fn keep_each_stale_summary_beside_its_own_report() {
+        let work =
+            write::Scratch::new("refresh", &[("published", "current")]).expect("published summary");
+        let output = work.path();
+        let published = output.join("published");
+        let path = published.to_str().expect("published path");
+        let collect = |heading: &str, text: &str| {
+            super::record_run(output, path, heading, || Ok((text.to_owned(), Vec::new())))
+                .expect("comparison")
+        };
+        let candidate = |heading: &str, text: &str| {
+            let errors = collect(heading, text);
+            assert_eq!(errors.len(), 1);
+            let (_, file) = errors
+                .first()
+                .and_then(|reason| reason.split_once("is stale, compare it with "))
+                .expect("path to the measured summary");
+            std::path::PathBuf::from(file)
+        };
+        let first = candidate("first", "one");
+        let second = candidate("second", "two");
+        assert_ne!(first, second);
+        assert!(collect("third", "current").is_empty());
+        write::file(&output.join(super::SUMMARY), b"").expect("start a fourth run");
+        for (file, heading, text) in [(first, "first", "one"), (second, "second", "two")] {
+            assert_eq!(std::fs::read_to_string(&file).expect("candidate"), text);
+            let report = std::fs::read_to_string(file.with_file_name(super::RUN_REPORT))
+                .expect("report for the same run");
+            assert!(report.starts_with(heading));
+            assert!(report.ends_with(text));
+        }
     }
 
     #[test]
