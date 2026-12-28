@@ -452,8 +452,15 @@ conform-expansion:
 # Compare each measure and document across all six pairs of built engines.
 conform-documents:
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --test-threads=1 --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
     JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_sample
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_haskell
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_through_the_widow_budget
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_recovery_after_refusal
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_search_limits
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_racket
+    cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test behavior_lock -- --ignored --exact document_limits_match_the_recorded_engine_responses
 
 # Hold every Japanese term this repository writes to the specification's own spelling of it,
 # every coinage to a declaration naming what it stands for, and the construct vocabulary to
@@ -707,6 +714,9 @@ ocaml-build: _target-dir
 # Japanese one this engine reads.
 ocaml-test: ocaml-build
     dune runtest engines/ocaml
+    {{ diffcase_probe }} quick-start/two-lines --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
+    {{ diffcase_probe }} 2.2.4/page-grid-with-one-paragraph --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
+    {{ diffcase_probe }} 2.5.2/deep-body-before-table --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
 
 # Run the complete shared suite against the OCaml engine.
 conform-ocaml: ocaml-build

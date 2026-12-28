@@ -12,6 +12,7 @@ use std::{
     process::{Command, Output},
 };
 
+mod child_process;
 mod common;
 mod fixture_process;
 mod measurements;
@@ -1779,22 +1780,21 @@ fn migrated_response(body: &Value) -> Value {
 fn wire_document_wraps_each_paragraph_as_one_block_including_refusals() {
     let mut input = String::new();
     let mut expected = Vec::new();
-    for row in include_str!("../suite.ndjson").lines() {
-        let case = parse_json(row).expect("published case");
-        let id = case["id"].as_str().expect("case identifier");
-        let mut text = case["request"].as_object().expect("measured text").clone();
+    for (id, paragraph, answer) in published::paragraphs().expect("paragraph cases") {
+        let id = format!("paragraph/{id}");
+        let mut text = paragraph.as_object().expect("measured text").clone();
         let extent = text.remove("line_extent").expect("measure");
         let mode = text
             .remove("writing_mode")
             .unwrap_or_else(|| json!("horizontal-tb"));
         let block = measured_block("p", &Value::Object(text));
         let request = json!({"writing_mode":mode,"line_extent":extent,"blocks":[block]});
-        input.push_str(&document_message(id, "request", &request).to_string());
+        input.push_str(&document_message(&id, "request", &request).to_string());
         input.push('\n');
         expected.push(document_message(
-            id,
+            &id,
             "response",
-            &migrated_response(&case["expected"]),
+            &migrated_response(&answer),
         ));
     }
     assert_eq!(expected.len(), 233);
@@ -3389,7 +3389,7 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
 }
 
 #[test]
-fn wire_document_checks_paragraph_suite_metadata_without_copying_the_answer() {
+fn wire_document_checks_mixed_suite_metadata_without_copying_the_answer() {
     let mut replies = Vec::new();
     let suite = include_str!("../suite.ndjson");
     for raw in suite.lines() {
@@ -3400,8 +3400,9 @@ fn wire_document_checks_paragraph_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 233);
-    let output = document_exchange("paragraph-records", suite.as_bytes()).expect("complete suite");
+    assert_eq!(suite.lines().count(), 729);
+    assert_eq!(published::paragraphs().expect("paragraph cases").len(), 233);
+    let output = document_exchange("mixed-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(utf8(&output.stdout), utf8(&replies));
@@ -8050,6 +8051,197 @@ fn sample_engine_rejects_an_oversize_input_line() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(utf8(&output.stderr).contains("input message exceeds the 1048576 byte line limit"));
+}
+
+#[test]
+fn the_runner_lists_all_document_limits_outside_the_default_suite() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
+    let built_in = conformance()
+        .arg("list")
+        .output()
+        .expect("run conformance checks");
+    let limits = conformance()
+        .arg("list")
+        .arg(&file)
+        .output()
+        .expect("run conformance checks");
+    let mut ids = std::collections::BTreeSet::new();
+    for (source, output, count) in [
+        (include_str!("../suite.ndjson"), built_in, 729),
+        (
+            fs::read_to_string(file).expect("resource cases").as_str(),
+            limits,
+            21,
+        ),
+    ] {
+        assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+        let actual = utf8(&output.stdout);
+        assert_eq!(actual.lines().count(), count);
+        assert_eq!(source.lines().count(), count);
+        for (id, row) in actual.lines().zip(source.lines()) {
+            assert_eq!(parse_json(row).expect("published case")["id"], id);
+            assert!(ids.insert(id.to_owned()));
+        }
+    }
+}
+
+fn document_limit_peers() -> io::Result<[PathBuf; 3]> {
+    let paths = option_env!("JLREQ_DOCUMENT_PEERS").unwrap_or_default();
+    document_peers(paths.as_ref())
+}
+
+fn document_limits() -> io::Result<(PathBuf, String)> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("document-limits.ndjson");
+    let source = fs::read_to_string(&file)?;
+    let size = source.lines().count();
+    if size != 21 {
+        return Err(io::Error::other(format!(
+            "expected 21 resource cases, got {size}"
+        )));
+    }
+    Ok((file, source))
+}
+
+fn check_document_limits(engine: &Path) -> io::Result<()> {
+    let (file, _) = document_limits()?;
+    run_document_limits(engine, &file)
+}
+
+fn run_document_limits(engine: &Path, file: &Path) -> io::Result<()> {
+    let output = conformance()
+        .args(["run", "--verbose"])
+        .arg(engine)
+        .arg(file)
+        .output()?;
+    if !output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty() {
+        return Err(io::Error::other(format!(
+            "{}: {output:?}",
+            engine.display()
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_sample() -> io::Result<()> {
+    check_document_limits(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")))
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_haskell() -> io::Result<()> {
+    let [haskell, _, _] = document_limit_peers()?;
+    check_document_limits(&haskell)
+}
+
+fn ocaml_limit_streams() -> io::Result<[String; 3]> {
+    let (_, source) = document_limits()?;
+    let mut rows = source.split_inclusive('\n');
+    let permitted = rows.by_ref().take(3).collect();
+    let recovery = rows.by_ref().take(15).collect();
+    Ok([permitted, recovery, rows.collect()])
+}
+
+#[test]
+fn the_ocaml_streams_cover_every_document_limit_in_order() {
+    let streams = ocaml_limit_streams().expect("read document limits");
+    assert_eq!(streams.each_ref().map(|s| s.lines().count()), [3, 15, 3]);
+    let (_, source) = document_limits().expect("read document limits");
+    assert_eq!(streams.concat(), source);
+}
+
+fn check_ocaml_limits(stream: &str) -> io::Result<()> {
+    let [_, ocaml, _] = document_limit_peers()?;
+    with_suite("ocaml-limits", stream.as_bytes(), |file| {
+        run_document_limits(&ocaml, file)
+    })
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_ocaml_through_the_widow_budget() -> io::Result<()> {
+    let [stream, _, _] = ocaml_limit_streams()?;
+    check_ocaml_limits(&stream)
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_ocaml_recovery_after_refusal() -> io::Result<()> {
+    let [_, stream, _] = ocaml_limit_streams()?;
+    check_ocaml_limits(&stream)
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_ocaml_search_limits() -> io::Result<()> {
+    let [_, _, stream] = ocaml_limit_streams()?;
+    check_ocaml_limits(&stream)
+}
+
+#[test]
+#[ignore = "just conform-documents supplies three reference engines and a release build"]
+fn document_limits_match_racket() -> io::Result<()> {
+    let [_, _, racket] = document_limit_peers()?;
+    check_document_limits(&racket)
+}
+
+#[test]
+fn wire_document_runner_names_the_mismatched_case_and_field() {
+    let suite = include_str!("../suite.ndjson")
+        .lines()
+        .map(parse_json)
+        .collect::<Result<Vec<_>, _>>()
+        .expect("built-in cases");
+    for (id, pointer, wrong, path) in [
+        (
+            "2.6.2/physical-page-label-exceptions",
+            "/spreads/0/pages/0/page_number/text",
+            json!("2"),
+            r#"$["spreads"][0]["pages"][0]["page_number"]["text"]"#,
+        ),
+        (
+            "2.3.1/three-pages-in-two-spreads-horizontal",
+            "/lines/0/x",
+            json!(1),
+            r#"$["lines"][0]["x"]"#,
+        ),
+        (
+            "4.4.6/single-column-table-refusal",
+            "/refusal/block_id",
+            json!("plate"),
+            r#"$["refusal"]["block_id"]"#,
+        ),
+    ] {
+        let mut case = suite
+            .iter()
+            .find(|item| item["id"] == id)
+            .expect("published document")
+            .clone();
+        let field = case["expected"]
+            .pointer_mut(pointer)
+            .expect("response field");
+        assert_ne!(*field, wrong);
+        *field = wrong;
+        let output = with_suite(
+            "document-mismatch",
+            format!("{case}\n").as_bytes(),
+            |file| {
+                conformance()
+                    .args(["run", "--verbose"])
+                    .arg(wire_engine().get_program())
+                    .arg(file)
+                    .output()
+            },
+        )
+        .expect("check the incorrect response");
+        let error = utf8(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{error}");
+        assert!(
+            error.starts_with(&format!("DIFF {id} path={path} ")),
+            "{error}"
+        );
+    }
 }
 
 #[test]

@@ -6,8 +6,8 @@
 //!
 //! Three targets declare this file as a module of their own with `#[path]`, because `jlreq-conformance` is a binary-only product ([ROADMAP](../../../ROADMAP.md)) and a library target to share it through would publish it as API.
 //! The sample engine answers requests with it.
-//! `tests/suite_soundness.rs` composes every published case in process with it, which is the only way `jlreq_core::verify` can be asked about all of them, since the runner compares JSON and never holds a `Layout`.
-//! `tests/behavior_lock.rs` reads every case with it, so a case means to the lock what it means to the published engine.
+//! `tests/suite_soundness.rs` composes each published paragraph and checks its layout with `jlreq_core::verify`.
+//! `tests/behavior_lock.rs` uses the same parser for paragraphs and runs the sample engine for documents.
 //!
 //! A request is answered with a layout, with a refusal the protocol carries in band, or not at all, and [`Unanswered`] is what separates the last two.
 

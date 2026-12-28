@@ -19,6 +19,7 @@ fuzz/corpus/** -text
 # It is written with LF everywhere, on every platform.
 crates/jlreq-conformance/protocol.schema.json text eol=lf
 crates/jlreq-conformance/suite.ndjson text eol=lf
+crates/jlreq-conformance/document-limits.ndjson text eol=lf
 
 # The vendored upstream snapshot is verified byte for byte against the SHA-256 in spec/PROVENANCE.toml, so Git must never rewrite a line ending inside it.
 # As retrieved, every one of these files is already LF throughout, so the marker records an invariant rather than protecting a difference — which is the point:

@@ -25,6 +25,8 @@ include = [
   "LICENSE-APACHE",
   "protocol.schema.json",
   "document.schema.json",
+  "document-limits.ndjson",
+  "single-paragraph-documents.jq",
   "suite.ndjson",
 ]
 

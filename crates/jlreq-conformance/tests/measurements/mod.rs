@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, io};
 
 use serde_json::Value;
 
-use crate::{common::parse_json, published::cases};
+use crate::{common::parse_json, published::paragraphs};
 
 type Key = (&'static str, &'static str, i64);
 
@@ -110,7 +110,7 @@ pub(crate) fn exercise(
         )));
     }
     let mut probes = Vec::new();
-    for (id, mut request, _) in cases()? {
+    for (id, mut request, _) in paragraphs()? {
         let width = request
             .get("line_extent")
             .and_then(Value::as_i64)

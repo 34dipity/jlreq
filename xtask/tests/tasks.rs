@@ -625,11 +625,39 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "conform-documents",
-        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --test-threads=1 --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_",
     ),
     (
         "conform-documents",
         "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_sample",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_haskell",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_through_the_widow_budget",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_recovery_after_refusal",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_search_limits",
+    ),
+    (
+        "conform-documents",
+        "JLREQ_DOCUMENT_PEERS=\"{{ document_peers }}\" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_racket",
+    ),
+    (
+        "conform-documents",
+        "cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test behavior_lock -- --ignored --exact document_limits_match_the_recorded_engine_responses",
     ),
     (
         "conform",
@@ -785,6 +813,46 @@ fn the_leak_fixture_build_finishes_before_the_readiness_deadline_starts() -> Res
         );
     }
     Ok(())
+}
+
+#[test]
+fn ocaml_checks_paragraphs_documents_and_refusals_with_the_case_probe() {
+    let justfile = read("Justfile").expect("the Justfile is readable");
+    let recipes = recipes(&justfile);
+    let ocaml = recipes.get("ocaml-test").expect("OCaml checks");
+    let probes = ocaml
+        .body
+        .iter()
+        .filter_map(|command| command.strip_prefix("{{ diffcase_probe }} "))
+        .filter_map(|command| {
+            command.strip_suffix(
+                " --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson",
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        probes,
+        [
+            "quick-start/two-lines",
+            "2.2.4/page-grid-with-one-paragraph",
+            "2.5.2/deep-body-before-table",
+        ]
+    );
+}
+
+#[test]
+fn each_document_limit_stream_gets_an_independent_deadline() {
+    let justfile = read("Justfile").expect("the Justfile is readable");
+    let recipes = recipes(&justfile);
+    let documents = recipes.get("conform-documents").expect("document checks");
+    assert_eq!(
+        documents
+            .body
+            .iter()
+            .filter(|line| line.contains("--exact document_limits_match_"))
+            .count(),
+        7
+    );
 }
 
 #[test]

@@ -86,7 +86,8 @@ mod tests {
 
     #[test]
     fn each_suite_field_rejects_a_wrong_json_type() {
-        let mut checked = 0_usize;
+        let mut paragraphs = 0_usize;
+        let mut documents = 0_usize;
         for line in BUILTIN_SUITE.lines() {
             let original = parse_json(line).expect("suite JSON");
             validate_envelope(&original, true).expect("valid case");
@@ -95,9 +96,15 @@ mod tests {
                 validate_envelope(case, true).is_err()
             })
             .expect("suite fields");
-            checked = checked.checked_add(count).expect("field count");
+            let checked = if original["protocol"] == super::validation::DOCUMENT_PROTOCOL {
+                &mut documents
+            } else {
+                &mut paragraphs
+            };
+            *checked = checked.checked_add(count).expect("field count");
         }
-        assert_eq!(checked, 33_400);
+        assert_eq!(paragraphs, 33_400);
+        assert_eq!(documents, 120_242);
     }
 
     #[test]

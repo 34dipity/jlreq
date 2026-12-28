@@ -6,13 +6,7 @@
 
 use std::{fs, io, path::Path, process::Command};
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "The protocol fixture starts the selected engine or runner as a child process."
-)]
-pub(super) fn executable(path: &Path) -> Command {
-    Command::new(path)
-}
+pub(super) use crate::child_process::executable;
 
 pub(super) fn conformance() -> Command {
     executable(Path::new(env!("CARGO_BIN_EXE_jlreq-conformance")))

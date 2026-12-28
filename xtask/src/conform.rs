@@ -30,6 +30,7 @@ use crate::shared::{self, Gate};
 mod kani_laws;
 
 pub(crate) mod census;
+mod documents;
 mod domains;
 mod exhaustive;
 mod obligations;
@@ -56,7 +57,9 @@ pub(crate) const CASES_DIR: &str = "crates/jlreq-conform/cases";
 /// The language-independent black-box suite for the unified product.
 pub(crate) const PROTOCOL_CASES_FILE: &str = "crates/jlreq-conformance/suite.ndjson";
 const PROTOCOL_SCHEMA_FILE: &str = "crates/jlreq-conformance/protocol.schema.json";
+const DOCUMENT_SCHEMA: &str = "crates/jlreq-conformance/document.schema.json";
 const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
+const DOCUMENT_PROTOCOL: &str = "jlreq.conformance.document/1";
 const SPECIFICATION: &str = "jlreq-2020-08-11+unicode-17.0.0";
 /// The committed schema, published so nobody else has to use our reader.
 const SCHEMA_FILE: &str = "crates/jlreq-conform/cases.schema.json";
@@ -116,8 +119,11 @@ struct Suite {
     files: Vec<(String, String)>,
     /// The published NDJSON suite, when present.
     protocol_cases: Option<String>,
+    limits: Option<String>,
+    origins: documents::Origins,
     /// The committed JSON Schema for the language-independent protocol.
     protocol_schema: Option<String>,
+    document_schema: Option<String>,
     /// The committed JSON Schema, once it is written.
     schema: Option<String>,
     /// Every address in the rule inventory, once it is generated.
@@ -149,7 +155,10 @@ impl Suite {
             directory_exists: fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()),
             files,
             protocol_cases: read_if_present(&root.join(PROTOCOL_CASES_FILE))?,
+            limits: read_if_present(&root.join(documents::LIMITS))?,
+            origins: documents::Origins::read(root)?,
             protocol_schema: read_if_present(&root.join(PROTOCOL_SCHEMA_FILE))?,
+            document_schema: read_if_present(&root.join(DOCUMENT_SCHEMA))?,
             schema: read_if_present(&root.join(SCHEMA_FILE))?,
             rules: read_inventory(&root.join(RULES_INVENTORY), "address")?,
             questions: read_questions(&root.join(QUESTIONS_INVENTORY))?,
@@ -178,14 +187,25 @@ impl Suite {
             violations.extend(found);
             cases.extend(read);
         }
+        let mut documents = Vec::new();
         if let Some(source) = &self.protocol_cases {
             let (found, read) = examine_protocol_suite(PROTOCOL_CASES_FILE, source);
             violations.extend(found);
-            cases.extend(obligations::assigned(read, &mut violations));
+            let (layouts, paragraphs) = read.into_iter().partition(Case::is_document);
+            documents = layouts;
+            cases.extend(obligations::assigned(paragraphs, &mut violations));
         } else {
             violations.push(format!("missing published suite {PROTOCOL_CASES_FILE}"));
         }
-        violations.extend(unique_ids(&cases));
+        let (problems, limits) = examine_protocol_suite(
+            documents::LIMITS,
+            self.limits.as_deref().unwrap_or_default(),
+        );
+        violations.extend(problems);
+        violations.extend(unique_ids(cases.iter().chain(&documents).chain(&limits)));
+        documents::check(&documents, &limits, self.anchors.as_ref(), &mut violations);
+        self.origins
+            .verify(documents.iter().chain(&limits), &mut violations);
         violations.extend(self.domains.check(self, &cases));
         violations.extend(frame_pairs(&cases));
         violations.extend(self.coverage(&cases));
@@ -194,13 +214,25 @@ impl Suite {
             self.protocol_schema.as_deref(),
             self.protocol_cases.is_some(),
         ));
+        violations.extend(check_message_schema(
+            DOCUMENT_SCHEMA,
+            DOCUMENT_PROTOCOL,
+            self.document_schema.as_deref(),
+            self.protocol_cases.is_some(),
+        ));
         violations.extend(self.deferrals.examine(deferral::Reference {
             inventory: self.rules.as_ref(),
             covered: Some(&self.covered(&cases)),
             milestones: &self.milestones,
         }));
         violations.extend(check_schema(self.schema.as_deref(), !self.files.is_empty()));
-        (self.census(&cases), violations)
+        let mut census = self.census(&cases);
+        census.push(format!(
+            "{} document case(s) and {} limit case(s)",
+            documents.len(),
+            limits.len()
+        ));
+        (census, violations)
     }
 
     /// Every rule the suite covers today: the addresses the cases name, and the addresses the `covers` families credit.
@@ -410,19 +442,28 @@ impl Suite {
 
 /// Require the shipped protocol schema whenever the protocol suite is present.
 fn check_protocol_schema(input: Option<&str>, required: bool) -> Vec<String> {
+    check_message_schema(PROTOCOL_SCHEMA_FILE, PROTOCOL, input, required)
+}
+
+fn check_message_schema(
+    path: &str,
+    protocol: &str,
+    input: Option<&str>,
+    required: bool,
+) -> Vec<String> {
     let Some(source) = input else {
         return required
-            .then(|| format!("{PROTOCOL_SCHEMA_FILE} is missing beside the protocol suite"))
+            .then(|| format!("{path} is missing beside the protocol suite"))
             .into_iter()
             .collect();
     };
     let schema = match Json::parse(source) {
         Ok(schema) => schema,
-        Err(error) => return vec![format!("{PROTOCOL_SCHEMA_FILE}: {}", error.message())],
+        Err(error) => return vec![format!("{path}: {}", error.message())],
     };
     let required_keys = schema.get("required").and_then(Json::as_array);
     let properties = schema.get("properties");
-    [("protocol", PROTOCOL), ("spec", SPECIFICATION)]
+    [("protocol", protocol), ("spec", SPECIFICATION)]
         .into_iter()
         .filter(|&(key, expected)| {
             let mandatory = required_keys
@@ -433,9 +474,7 @@ fn check_protocol_schema(input: Option<&str>, required: bool) -> Vec<String> {
                 .and_then(Json::as_text);
             !mandatory || value != Some(expected)
         })
-        .map(|(key, expected)| {
-            format!("{PROTOCOL_SCHEMA_FILE} must require `{key}` with value `{expected}`")
-        })
+        .map(|(key, expected)| format!("{path} must require `{key}` with value `{expected}`"))
         .collect()
 }
 
@@ -597,7 +636,16 @@ fn protocol_envelope_valid(
             ));
         }
     }
-    for (field, expected) in [("protocol", PROTOCOL), ("spec", SPECIFICATION)] {
+    let protocol = if body
+        .get("request")
+        .and_then(|request| request.get("blocks"))
+        .is_some()
+    {
+        DOCUMENT_PROTOCOL
+    } else {
+        PROTOCOL
+    };
+    for (field, expected) in [("protocol", protocol), ("spec", SPECIFICATION)] {
         if body.get(field).and_then(Json::as_text) != Some(expected) {
             problems.push(format!("{location}: `{field}` must be `{expected}`"));
         }
@@ -706,6 +754,10 @@ struct Case {
 }
 
 impl Case {
+    fn is_document(&self) -> bool {
+        self.body.get("protocol").and_then(Json::as_text) == Some(DOCUMENT_PROTOCOL)
+    }
+
     fn credited(&self) -> Vec<&str> {
         if self.body.get("protocol").is_some() {
             return probes::credited(self);
@@ -2629,7 +2681,7 @@ fn pattern_names(pattern: &RuleAddress, address: &RuleAddress) -> bool {
 }
 
 /// Every case id is unique across the suite.
-fn unique_ids(cases: &[Case]) -> Vec<String> {
+fn unique_ids<'a>(cases: impl IntoIterator<Item = &'a Case>) -> Vec<String> {
     let mut seen: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for case in cases {
         seen.entry(&case.id).or_default().push(&case.file);
@@ -3700,7 +3752,10 @@ mod tests {
             directory_exists: false,
             files: Vec::new(),
             protocol_cases: None,
+            limits: None,
+            origins: super::documents::Origins::empty(),
             protocol_schema: None,
+            document_schema: None,
             schema: None,
             rules: None,
             questions: None,
@@ -3709,6 +3764,15 @@ mod tests {
             deferrals: Ledger::default(),
             milestones: Milestones::default(),
         }
+    }
+
+    #[test]
+    fn a_bare_suite_has_no_document_origins() {
+        let mut problems = Vec::new();
+        bare_suite()
+            .origins
+            .verify(std::iter::empty(), &mut problems);
+        assert_eq!(problems, Vec::<String>::new());
     }
 
     /// A ledger deferring one rule of `inventory` to a milestone.
@@ -4182,6 +4246,137 @@ mod tests {
     }
 
     #[test]
+    fn the_document_schema_requires_both_document_identifiers() {
+        let name = "crates/jlreq-conformance/document.schema.json";
+        let schema = include_str!("../../crates/jlreq-conformance/document.schema.json");
+        let errors = |source: Option<&str>| {
+            let mut files = vec![(super::PROTOCOL_CASES_FILE, "")];
+            if let Some(input) = source {
+                files.push((name, input));
+            }
+            let scratch = crate::write::Scratch::new("document-schema", &files).expect("schemas");
+            let suite = Suite::read(scratch.path()).expect("suite");
+            suite
+                .examine()
+                .1
+                .into_iter()
+                .filter(|message| message.contains(name))
+                .count()
+        };
+        assert_eq!(errors(Some(schema)), 0);
+        assert_eq!(errors(None), 1);
+        for key in [
+            "jlreq.conformance.document/1",
+            "jlreq-2020-08-11+unicode-17.0.0",
+        ] {
+            assert_eq!(
+                errors(Some(&schema.replace(key, "jlreq.conformance.paragraph/1"))),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn document_sections_and_limit_cases_stay_out_of_rule_coverage() {
+        let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+        let name = "crates/jlreq-conformance/document-limits.ndjson";
+        let scratch = crate::write::Scratch::new(
+            "document-sections",
+            &[(super::PROTOCOL_CASES_FILE, document), (name, document)],
+        )
+        .expect("mixed suite");
+        let mut suite = Suite::read(scratch.path()).expect("suite");
+        suite.anchors = Some(["2.2.4".to_owned()].into());
+        let (census, found) = suite.examine();
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("is used 2 times") && line.contains(name))
+        );
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("reserved for document limits"))
+        );
+        assert!(census.iter().any(|line| line.contains("1 document case(s)") && line.contains("1 limit case(s)")));
+        assert!(
+            census
+                .iter()
+                .any(|line| line.contains("0 case(s) naming 0 distinct rule"))
+        );
+        assert!(
+            !found
+                .iter()
+                .any(|line| line.contains("unknown document section"))
+        );
+        suite.anchors = Some(["2.2.5".to_owned()].into());
+        assert!(
+            suite
+                .examine()
+                .1
+                .iter()
+                .any(|line| line.contains("unknown document section 2.2.4"))
+        );
+    }
+
+    #[test]
+    fn each_document_matches_its_sections_outcome_and_source_test() {
+        let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+        let origin = "docs/design/document-cases.tsv";
+        let row = "2.2.4/empty-continuous-flow-has-no-page-grid\t2.2.4\tlayout\twire_document_checks_refusal_ranges_before_recomputing";
+        let errors =
+            |cases: &str, inventory: &str| {
+                let scratch = crate::write::Scratch::new("document-inventory", &[
+                (super::PROTOCOL_CASES_FILE, cases),
+                (origin, inventory),
+                ("crates/jlreq-conformance/tests/builtin_protocol.rs",
+                "#[test] fn wire_document_checks_refusal_ranges_before_recomputing() {}"),
+            ]).expect("origin");
+                Suite::read(scratch.path())
+                    .expect("suite")
+                    .examine()
+                    .1
+                    .into_iter()
+                    .filter(|line| line.contains(origin))
+                    .count()
+            };
+        assert_eq!(errors(document, row), 0);
+        assert_ne!(errors("", row), 0);
+        for changed in [
+            String::new(),
+            row.replace("2.2.4/", "2.2.5/"),
+            row.replace("\t2.2.4", "\t4.2.7"),
+            row.replace("layout", "layout.line-does-not-fit"),
+            format!("{row}\n{row}"),
+            row.replace("wire_document_", ""),
+            row.replace("refusal_ranges", "refusals"),
+        ] {
+            assert_ne!(errors(document, &changed), 0);
+        }
+    }
+
+    #[test]
+    fn document_suites_cannot_disappear_with_their_inventory() {
+        let mut suite = bare_suite();
+        suite.protocol_cases =
+            Some(published_case("3.3.9/emphasis-horizontal-mixed-size").to_owned());
+        for missing in [None, Some(String::new())] {
+            suite.limits = missing;
+            let (_, found) = suite.examine();
+            for path in [
+                "crates/jlreq-conformance/suite.ndjson",
+                "crates/jlreq-conformance/document-limits.ndjson",
+            ] {
+                assert!(
+                    found
+                        .iter()
+                        .any(|line| line.contains(path) && line.contains("no document cases"))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn paragraph_messages_must_include_both_identifiers() {
         let schema = r#"{
             "properties": {
@@ -4228,6 +4423,30 @@ mod tests {
             );
             let (problems, cases) =
                 examine_protocol_suite("suite.ndjson", &case.replace(name, wrong));
+            assert_ne!(problems, Vec::<String>::new());
+            assert!(cases.is_empty());
+        }
+    }
+
+    #[test]
+    fn document_cases_keep_their_protocol_in_a_mixed_suite() {
+        let paragraph = published_case("3.3.9/emphasis-horizontal-mixed-size");
+        let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+        for input in [
+            format!("{document}\n{paragraph}"),
+            format!("{paragraph}\n{document}"),
+        ] {
+            let (problems, cases) = examine_protocol_suite("mixed", &input);
+            assert_eq!(problems, Vec::<String>::new());
+            assert_eq!(cases.len(), 2);
+        }
+        for other in [
+            "jlreq.conformance.paragraph/1",
+            "jlreq.conformance.document/10",
+            "jlreq.conformance/2",
+        ] {
+            let wrong = document.replace("jlreq.conformance.document/1", other);
+            let (problems, cases) = examine_protocol_suite("renamed", &wrong);
             assert_ne!(problems, Vec::<String>::new());
             assert!(cases.is_empty());
         }
@@ -5365,7 +5584,7 @@ mod tests {
         let suite = Suite::read(&root).expect("the suite and its inventories are readable");
         let (census, violations) = suite.examine();
         assert!(violations.is_empty(), "{violations:#?}");
-        assert_eq!(census.len(), 10, "{census:#?}");
+        assert_eq!(census.len(), 11, "{census:#?}");
         assert!(
             census
                 .iter()

@@ -1,0 +1,521 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Case ID	Sections	Response or refusal code	Source tests
+2.2.4/empty-continuous-flow-has-no-page-grid	2.2.4	layout	wire_document_checks_refusal_ranges_before_recomputing
+2.2.4/empty-grid-16-by-8	2.2.4	layout	wire_document_checks_the_combined_page_in_a_recorded_response wire_document_refuses_a_deep_parallel_line_and_continues
+2.2.4/empty-grid-32-by-8	2.2.4	layout	wire_document_endnote_refuses_a_measure_wider_than_the_column_and_continues wire_document_refuses_a_footnote_too_deep_for_an_empty_column_and_continues
+2.2.4/empty-page-grid	2.2.4	layout	wire_document_checks_wide_offsets_only_after_names_and_field_bounds
+2.2.4/empty-single-column-without-a-gap	2.2.4	layout	wire_document_checks_footnote_references_before_composition
+2.2.4/margin-area-at-maximum-grid-width	2.2.4 4.2.7	layout	wire_document_checks_the_combined_page_in_a_recorded_response
+2.2.4/page-grid-with-one-paragraph	2.2.4	layout	wire_document_checks_the_recorded_grid_before_blocks
+2.2.4/single-paragraph-with-zero-grid-gaps	2.2.4	layout	wire_document_normalizes_negative_zero_only_outside_strings
+2.3.1/fill-vertical-columns-before-page-break	2.3.1	layout	wire_document_fills_each_vertical_column_before_a_forced_page_start
+2.3.1/page-columns-horizontal-one-column	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts
+2.3.1/page-columns-horizontal-two-columns	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts wire_document_runner_preserves_both_protocols_in_a_mixed_suite
+2.3.1/page-columns-vertical-one-column	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts
+2.3.1/page-columns-vertical-two-columns	2.3.1 2.2.4	layout	wire_document_matches_both_writing_modes_and_column_counts
+2.3.1/three-pages-in-two-spreads-horizontal	2.3.1	layout	wire_document_orders_three_pages_in_two_spreads
+2.3.1/three-pages-in-two-spreads-vertical	2.3.1	layout	wire_document_orders_three_pages_in_two_spreads
+2.5.2/continuous-lines-without-page-labels	2.5.2	layout	wire_document_rejects_pages_and_unlabeled_rows_in_continuous_results
+2.5.2/deep-body-before-table	2.5.2 4.4.6	layout.line-does-not-fit	wire_document_rejects_a_deep_body_before_releasing_a_table
+2.5.2/first-unplaceable-paragraph-later-overflow-horizontal	2.5.2	layout.line-does-not-fit	wire_document_names_the_first_paragraph_that_cannot_be_placed
+2.5.2/first-unplaceable-paragraph-later-overflow-vertical	2.5.2	layout.line-does-not-fit	wire_document_names_the_first_paragraph_that_cannot_be_placed
+2.5.2/first-unplaceable-paragraph-overflow-after-image-horizontal	2.5.2	layout.line-does-not-fit	wire_document_names_the_first_paragraph_that_cannot_be_placed
+2.5.2/first-unplaceable-paragraph-overflow-after-image-vertical	2.5.2	layout.line-does-not-fit	wire_document_names_the_first_paragraph_that_cannot_be_placed
+2.5.2/occupied-columns-in-reading-order-occupied-columns-2-columns	2.5.2	layout	wire_document_rechecks_only_occupied_columns_in_reading_order
+2.5.2/occupied-columns-in-reading-order-occupied-columns-3-columns	2.5.2	layout	wire_document_rechecks_only_occupied_columns_in_reading_order
+2.5.2/occupied-columns-in-reading-order-occupied-gap-3-columns	2.5.2	layout	wire_document_rechecks_only_occupied_columns_in_reading_order
+2.5.2/paragraph-local-ranges-in-logical-order	2.5.2	layout	wire_document_keeps_local_byte_ranges_in_logical_block_order
+2.5.2/reserve-measured-line-depth-line-too-deep-one-column	2.5.2	layout.line-does-not-fit	wire_document_reserves_the_whole_measured_depth_before_a_column_break
+2.5.2/reserve-measured-line-depth-reserved-depth-2-columns	2.5.2	layout	wire_document_reserves_the_whole_measured_depth_before_a_column_break
+2.5.2/reserve-measured-line-depth-reserved-depth-one-column	2.5.2	layout	wire_document_reserves_the_whole_measured_depth_before_a_column_break
+2.5.2/vertical-single-paragraph	2.5.2	layout	wire_document_checks_document_suite_data_before_recomputing
+2.6.1/label-clearance-at-checked-edge-default-gap-default-number-position	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-default-gap-fore-edge	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-default-gap-top-center	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-default-gap-top-outer	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-gap-1-fore-edge	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-gap-2147483647-default-number-position	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-gap-7-default-number-position	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-clearance-at-checked-edge-gap-8-default-number-position	2.6.1	layout.label-does-not-fit	wire_document_respects_label_clearance_and_checked_edges
+2.6.1/label-does-not-fit	2.6.1	layout.label-does-not-fit	wire_document_places_labels_after_validating_measured_runs
+2.6.1/label-on-outer-edge-horizontal	2.6.1	layout	wire_document_places_labels_on_the_outer_edge_of_each_leaf
+2.6.1/label-on-outer-edge-vertical	2.6.1	layout	wire_document_places_labels_on_the_outer_edge_of_each_leaf
+2.6.1/number-clearance-before-head-spacing-one-block-adjacent	2.6.1	layout	wire_document_applies_number_clearance_before_spacing_heads
+2.6.1/number-clearance-before-head-spacing-one-block-overlap	2.6.1	layout	wire_document_applies_number_clearance_before_spacing_heads
+2.6.1/number-clearance-before-head-spacing-two-blocks-adjacent	2.6.1	layout	wire_document_applies_number_clearance_before_spacing_heads
+2.6.1/number-clearance-before-head-spacing-two-blocks-overlap	2.6.1	layout	wire_document_applies_number_clearance_before_spacing_heads
+2.6.2/hide-number-adjacent-to-figure-depth-24	2.6.2 4.3.2	layout	wire_document_hides_only_numbers_next_to_the_illustration
+2.6.2/hide-number-adjacent-to-figure-depth-39	2.6.2 4.3.2	layout	wire_document_hides_only_numbers_next_to_the_illustration
+2.6.2/hide-number-adjacent-to-figure-depth-40	2.6.2 4.3.2	layout	wire_document_hides_only_numbers_next_to_the_illustration
+2.6.2/hide-number-at-each-table-fragment	2.6.2 4.4.6	layout	wire_document_hides_numbers_for_each_adjacent_table_fragment
+2.6.2/hide-number-before-pair-sizing	2.6.2	layout	wire_document_hides_the_number_before_sizing_the_pair
+2.6.2/label-exceptions-across-blank-leaf	2.6.2	layout	wire_document_keeps_label_exceptions_across_a_blank_leaf
+2.6.2/physical-page-label-exceptions	2.6.2	layout	wire_document_applies_label_exceptions_to_physical_pages
+2.6.2/printed-page-parity	2.6.2	layout	wire_document_places_labels_only_on_printed_pages_of_the_selected_parity
+2.6.3/label-position-and-pair-spacing-gap-12	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
+2.6.3/label-position-and-pair-spacing-gap-13	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
+2.6.3/label-position-and-pair-spacing-gap-2	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
+2.6.3/label-position-and-pair-spacing-gap-8	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
+2.6.3/label-position-and-pair-spacing-gap-9	2.6.3	layout	wire_document_respects_label_positions_and_pair_spacing
+3.1.10/paired-tone-mark-width-annotated	3.1.10	layout	wire_document_keeps_separate_measurements_of_an_appendix_pair
+3.1.10/paired-tone-mark-width-plain	3.1.10	layout	wire_document_keeps_separate_measurements_of_an_appendix_pair
+3.1.10/western-break-policy-book-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-jis-reading-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-jlreq-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-magazine-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.1.10/western-break-policy-newspaper-2020	3.1.10 3.2.2	layout	wire_document_checks_style_exclusions_after_profile_overrides
+3.3.6/short-group-reading-on-one-base-horizontal-leading-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-horizontal-leading-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-horizontal-trailing-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-horizontal-trailing-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-leading-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-leading-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-trailing-flush	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.3.6/short-group-reading-on-one-base-vertical-trailing-jis	3.3.6	layout	wire_document_distributes_a_shorter_reading_on_one_group_base
+3.4.2/warichu-declaration-cost-paired	3.4.2	layout	wire_document_prices_each_warichu_declaration
+3.4.2/warichu-declaration-cost-single	3.4.2	layout	wire_document_prices_each_warichu_declaration
+3.4.3/formula-in-warichu-formula-0-3-warichu-0-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/formula-in-warichu-formula-1-3-warichu-0-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/formula-in-warichu-warichu-0-3-formula-0-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/formula-in-warichu-warichu-0-3-formula-1-3	3.4.3 3.7.4	layout	wire_document_keeps_formula_spacing_inside_warichu
+3.4.3/nested-warichu-horizontal-forced-break-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-12-and-6-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-0-6-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-3-9-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-forced-break-6-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-12-and-6-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-0-6-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-3-9-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-horizontal-unbroken-6-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-12-and-6-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-0-6-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-3-9-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-forced-break-6-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-0-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-0-12-and-0-6	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-0-12-and-3-9	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-0-12-and-6-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-0-6-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-3-9-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.4.3/nested-warichu-vertical-unbroken-6-12-and-0-12	3.4.3	layout	wire_document_places_nested_warichu_once
+3.5.4/short-last-page-before-slack-widow-1	3.5.4	layout	wire_document_prices_a_short_last_page_before_comparing_slack
+3.5.4/short-last-page-before-slack-widow-2	3.5.4	layout	wire_document_prices_a_short_last_page_before_comparing_slack
+3.5.4/short-last-page-before-slack-widow-3	3.5.4	layout	wire_document_prices_a_short_last_page_before_comparing_slack
+3.5.4/split-paragraph-minima-widow-1-2-columns-orphan-1	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-1-2-columns-orphan-2	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-1-one-column-orphan-1	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-1-one-column-orphan-2	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-2-2-columns-orphan-1	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-2-2-columns-orphan-2	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-2-one-column-orphan-1	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-2-one-column-orphan-2	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-65535-2-columns-orphan-65535	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.5.4/split-paragraph-minima-widow-65535-one-column-orphan-65535	3.5.4	layout	wire_document_prices_each_short_end_of_a_split_paragraph
+3.6.3/tab-and-ruby-overhang-center-continuous-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-continuous-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-continuous-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-continuous-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-center-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-continuous-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-end-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-continuous-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-horizontal-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-horizontal-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-vertical-reference-mark	3.6.3 3.3.8 4.2.3	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-and-ruby-overhang-start-paginated-vertical-script	3.6.3 3.3.8 3.7.1	layout	wire_document_counts_only_ruby_overhang_in_tabbed_line_widths
+3.6.3/tab-stop-after-mandatory-break-horizontal	3.6.3 3.7.2	layout	wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups
+3.6.3/tab-stop-after-mandatory-break-vertical	3.6.3 3.2.5	input.break-inside-construct	wire_document_restarts_tab_stops_at_mandatory_breaks_inside_groups
+3.7.1/empty-annotation-script	3.7.1	layout	wire_document_accepts_empty_mark_and_script_annotations
+3.7.1/script-position-in-body-cell-continuous-horizontal-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-horizontal-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-horizontal-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-horizontal-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-continuous-vertical-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-horizontal-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-paired-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-paired-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-single-subscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.1/script-position-in-body-cell-paginated-vertical-single-superscript	3.7.1	layout	wire_document_script_positions_share_the_body_cell
+3.7.4/break-inside-formula	3.7.4	input.break-inside-construct	wire_document_rejects_invalid_paragraphs_even_after_a_refused_break
+3.7.4/display-formula-break-cost-measure-88-paired	3.7.4	layout	wire_document_charges_each_display_formula_break_once
+3.7.4/display-formula-break-cost-measure-88-single	3.7.4	layout	wire_document_charges_each_display_formula_break_once
+3.7.4/display-formula-break-cost-measure-89-paired	3.7.4	layout	wire_document_charges_each_display_formula_break_once
+3.7.4/display-formula-break-cost-measure-89-single	3.7.4	layout	wire_document_charges_each_display_formula_break_once
+3.7.4/display-formula-operand-spacing-equals-close-quote-full-em	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-equals-kanji-full-em	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-equals-period-full-em	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-equals-plus-proportional	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-kanji-equals-full-em	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-latin-equals-full-em	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-latin-equals-proportional	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-latin-plus-proportional	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-open-quote-equals-full-em	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/display-formula-operand-spacing-wide-equals-latin-proportional	3.7.4	layout	wire_document_spaces_display_math_symbols_only_beside_an_operand
+3.7.4/first-figure-failure-fits	3.7.4 4.3.1	input.break-inside-construct	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+3.7.4/formula-edge-spacing-paired-start-0	3.7.4	layout	wire_document_applies_table_two_at_formula_endpoints
+3.7.4/formula-edge-spacing-single-start-0	3.7.4	layout	wire_document_applies_table_two_at_formula_endpoints
+3.7.4/formula-edge-spacing-single-start-3	3.7.4	layout	wire_document_applies_table_two_at_formula_endpoints
+3.7.4/math-token-break-prohibition-equals-close-quote	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-break-prohibition-equals-kanji	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-break-prohibition-kanji-equals	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-break-prohibition-kanji-plus	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-break-prohibition-open-quote-equals	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-break-prohibition-wide-plus-kanji	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-break-prohibition-wide-plus-period	3.7.4	layout	wire_document_applies_common_prohibitions_before_math_token_breaks
+3.7.4/math-token-equals-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-equals-emphasis-dots-then-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-equals-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-equals-formula-then-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-equals-plain	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-latin-a-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-latin-a-emphasis-dots-then-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-latin-a-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-latin-a-formula-then-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-latin-a-plain	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-minus-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-minus-emphasis-dots-then-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-minus-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-minus-formula-then-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-minus-plain	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-negated-equals-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-negated-equals-emphasis-dots-then-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-negated-equals-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-negated-equals-formula-then-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-negated-equals-plain	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-wide-plus-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-wide-plus-emphasis-dots-then-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-wide-plus-formula	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-wide-plus-formula-then-emphasis-dots	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.7.4/math-token-wide-plus-plain	3.7.4	layout	wire_document_projects_only_math_tokens_inside_declared_formulas
+3.9.2/cluster-boundary-before-null	3.9.2	layout	wire_document_keeps_a_boundary_before_an_actual_nul
+3.9.2/unlisted-null-cluster-by-frame	3.9.2	layout	wire_document_keeps_nul_in_an_unlisted_proportional_cluster
+3.9.2/unlisted-null-cluster-ideographic	3.9.2	layout	wire_document_keeps_nul_in_an_unlisted_proportional_cluster
+3.9.2/unlisted-three-letter-cluster-by-frame	3.9.2	layout	wire_document_uses_the_declared_class_for_long_unlisted_clusters
+3.9.2/unlisted-three-letter-cluster-ideographic	3.9.2	layout	wire_document_uses_the_declared_class_for_long_unlisted_clusters
+4.1.10/earliest-unplaceable-block-blocked-row-horizontal-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-blocked-row-vertical-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-too-wide-horizontal-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-too-wide-vertical-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unpaired-horizontal-cut-in-heading	4.1.10 2.5.2	layout.heading-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unpaired-vertical-cut-in-heading	4.1.10 2.5.2	layout.heading-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreachable-horizontal-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreachable-vertical-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreached-table-horizontal-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreached-table-vertical-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/heading-at-column-foot-cut-in-foot	4.1.10	layout	wire_document_shares_cut_in_space_at_the_column_foot_by_request
+4.1.10/heading-at-column-foot-cut-in-move	4.1.10	layout	wire_document_shares_cut_in_space_at_the_column_foot_by_request
+4.1.10/heading-beside-body-lines-cut-in-three-horizontal	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.10/heading-beside-body-lines-cut-in-three-vertical	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.10/heading-beside-body-lines-cut-in-two-horizontal	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.10/heading-beside-body-lines-cut-in-two-vertical	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.11/body-lines-above-spanning-heading-horizontal	4.1.11	layout	wire_document_turns_body_lines_above_full_headings
+4.1.11/body-lines-above-spanning-heading-vertical	4.1.11	layout	wire_document_turns_body_lines_above_full_headings
+4.1.11/first-spanned-column-at-midpoint-horizontal-12-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-horizontal-12-before-fixed-column-0	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-horizontal-13-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-horizontal-3-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-horizontal-7-before-fixed-column-2	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-horizontal-9-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-vertical-12-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-vertical-12-before-fixed-column-0	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-vertical-13-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-vertical-3-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-vertical-7-before-fixed-column-2	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/first-spanned-column-at-midpoint-vertical-9-before-automatic	4.1.11	layout	wire_document_chooses_the_first_spanned_column_at_the_midpoint
+4.1.11/heading-skips-reserved-column-top-span-2	4.1.11	layout	wire_document_skips_reserved_column_tops_for_a_heading
+4.1.11/heading-skips-reserved-column-top-span-3	4.1.11	layout	wire_document_skips_reserved_column_tops_for_a_heading
+4.1.11/ordinary-heading-below-spanning-heading-4-blocks-horizontal	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
+4.1.11/ordinary-heading-below-spanning-heading-4-blocks-vertical	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
+4.1.11/ordinary-heading-below-spanning-heading-5-blocks-horizontal	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
+4.1.11/ordinary-heading-below-spanning-heading-5-blocks-vertical	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
+4.1.11/ordinary-heading-below-spanning-heading-6-blocks-horizontal	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
+4.1.11/ordinary-heading-below-spanning-heading-6-blocks-vertical	4.1.11	layout	wire_document_keeps_ordinary_headings_below_a_spanning_heading
+4.1.11/spanning-heading-does-not-fit	4.1.11	layout.heading-does-not-fit	wire_document_distinguishes_bad_span_fields_from_no_space
+4.1.4/heading-after-reserved-column-column-horizontal-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-column-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-column-vertical-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-column-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-horizontal-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-vertical-2-columns	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-page-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-recto-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-recto-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-verso-horizontal-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-after-reserved-column-verso-vertical-one-column	4.1.4 4.1.11	layout	wire_document_starts_a_heading_after_a_reserved_column
+4.1.4/heading-start-and-blank-pages-horizontal-one-column-page-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-horizontal-one-column-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-horizontal-one-column-verso-0-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-0-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-5-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-one-column-recto-8-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-auto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-column-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-column-4-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-page-5-before	4.1.4	layout	wire_document_fills_each_vertical_column_before_a_forced_page_start wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.4/heading-start-and-blank-pages-vertical-two-columns-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.6/centered-heading-span-1	4.1.6	layout.heading-does-not-fit	wire_document_centers_measured_headings_and_refuses_a_lost_block
+4.1.6/centered-heading-span-2	4.1.6	layout	wire_document_centers_measured_headings_and_refuses_a_lost_block
+4.1.6/centered-heading-span-6	4.1.6	layout.heading-does-not-fit	wire_document_centers_measured_headings_and_refuses_a_lost_block
+4.1.6/closing-column-reserves-heading	4.1.6 4.5.3	layout	wire_document_counts_the_heading_reservation_when_closing_a_page
+4.1.6/footnote-and-figure-after-heading-2-columns	4.1.6 4.2.5 4.3.2	layout	wire_document_combines_heading_footnote_carry_and_an_illustration
+4.1.6/footnote-and-figure-after-heading-one-column	4.1.6 4.2.5 4.3.2	layout	wire_document_combines_heading_footnote_carry_and_an_illustration
+4.1.6/reserve-heading-before-figure-short-title	4.1.6 4.3.2	layout.heading-does-not-fit	wire_document_reserves_every_heading_line_before_wrapping_the_following_text
+4.1.6/reserve-heading-before-figure-title-before-plate	4.1.6 4.3.2	layout	wire_document_reserves_every_heading_line_before_wrapping_the_following_text
+4.1.6/two-column-recorded-heading	4.1.6	layout	wire_document_checks_document_suite_data_before_recomputing
+4.1.7/heading-at-column-foot-horizontal-2-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-horizontal-7-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-2-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-3-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-7-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-7-before-move	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-8-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-keeps-first-body-lines-2-columns-orphan-1	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.7/heading-keeps-first-body-lines-2-columns-orphan-2	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.7/heading-keeps-first-body-lines-one-column-orphan-1	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.7/heading-keeps-first-body-lines-one-column-orphan-2	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.9/earliest-unplaceable-block-blocked-row-horizontal-run-in-heading	4.1.9 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-blocked-row-vertical-run-in-heading	4.1.9 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-too-wide-horizontal-run-in-heading	4.1.9 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-too-wide-vertical-run-in-heading	4.1.9 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-unpaired-horizontal-run-in-heading	4.1.9 2.5.2	layout.heading-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-unpaired-vertical-run-in-heading	4.1.9 2.5.2	layout.heading-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-unreachable-horizontal-run-in-heading	4.1.9 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-unreachable-vertical-run-in-heading	4.1.9 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-unreached-table-horizontal-run-in-heading	4.1.9 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/earliest-unplaceable-block-unreached-table-vertical-run-in-heading	4.1.9 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.9/heading-with-last-body-line-run-in-last-horizontal	4.1.9	layout	wire_document_shares_run_in_headings_with_the_last_body_line
+4.1.9/heading-with-last-body-line-run-in-last-vertical	4.1.9	layout	wire_document_shares_run_in_headings_with_the_last_body_line
+4.1.9/heading-with-last-body-line-run-in-no-gap-horizontal	4.1.9	layout	wire_document_shares_run_in_headings_with_the_last_body_line
+4.1.9/heading-with-last-body-line-run-in-no-gap-vertical	4.1.9	layout	wire_document_shares_run_in_headings_with_the_last_body_line
+4.2.3/empty-annotation-reference-mark	4.2.3	layout	wire_document_accepts_empty_mark_and_script_annotations
+4.2.4/endnote-across-columns-and-pages-2-columns	4.2.4	layout	wire_document_endnote_continues_across_columns_and_pages
+4.2.4/endnote-across-columns-and-pages-one-column	4.2.4	layout	wire_document_endnote_continues_across_columns_and_pages
+4.2.4/endnote-anchor-and-continuations	4.2.4	layout	wire_document_endnote_validator_checks_the_anchor_and_both_continuations
+4.2.4/endnote-continuation-intervening-footnotes-2-columns	4.2.4	layout	wire_document_rechecks_endnotes_across_columns_pages_and_footnotes
+4.2.4/endnote-continuation-recorded-endnote-2-columns	4.2.4	layout	wire_document_rechecks_endnotes_across_columns_pages_and_footnotes
+4.2.4/endnote-continuation-recorded-endnote-one-column	4.2.4	layout	wire_document_rechecks_endnotes_across_columns_pages_and_footnotes
+4.2.4/endnote-measure-indent-and-gap	4.2.4	layout	wire_document_endnote_accepts_an_alternate_measure_indent_and_gap
+4.2.4/endnote-surplus-at-column-foot-horizontal-lines-3	4.2.4	layout	wire_document_endnote_moves_surplus_to_the_top_at_the_column_foot
+4.2.4/endnote-surplus-at-column-foot-horizontal-lines-4	4.2.4	layout	wire_document_endnote_moves_surplus_to_the_top_at_the_column_foot
+4.2.4/endnote-surplus-at-column-foot-vertical-lines-3	4.2.4	layout	wire_document_endnote_moves_surplus_to_the_top_at_the_column_foot
+4.2.4/endnote-surplus-at-column-foot-vertical-lines-4	4.2.4	layout	wire_document_endnote_moves_surplus_to_the_top_at_the_column_foot
+4.2.4/endnote-wider-than-column	4.2.4	layout.line-does-not-fit	wire_document_endnote_refuses_a_measure_wider_than_the_column_and_continues
+4.2.5/deep-footnote	4.2.5	layout.footnote-does-not-fit	wire_document_refuses_a_footnote_too_deep_for_an_empty_column_and_continues
+4.2.5/footnotes-under-illustrations-2-columns	4.2.5 4.3.4	layout	wire_document_fits_notes_under_illustrations_before_releasing_the_next_line
+4.2.5/footnotes-under-illustrations-one-column	4.2.5 4.3.4	layout	wire_document_fits_notes_under_illustrations_before_releasing_the_next_line
+4.2.5/heading-and-rule-before-note-continuation	4.2.5 4.1.11	layout	wire_document_reserves_the_heading_and_rule_before_continuing_a_note
+4.2.5/note-depth-under-small-text	4.2.5	layout	wire_document_keeps_the_note_depth_under_smaller_marked_text
+4.2.5/note-figure-table-at-shared-mark-reject-whole	4.2.5 4.3.2 4.4.6	layout.table-does-not-fit	wire_document_combines_a_note_illustration_and_table_at_the_same_mark
+4.2.5/note-figure-table-at-shared-mark-same-mark	4.2.5 4.3.2 4.4.6	layout	wire_document_checks_document_suite_data_before_recomputing wire_document_combines_a_note_illustration_and_table_at_the_same_mark
+4.2.5/note-gap-rounding-footnote-first-89-second-136	4.2.5	layout	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.5/note-gap-rounding-footnote-first-89-second-137	4.2.5	layout.line-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.5/note-gap-rounding-footnote-first-90-second-136	4.2.5	layout.footnote-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.5/note-gap-rounding-footnote-first-90-second-137	4.2.5	layout.line-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.5/note-link-across-reserved-column	4.2.5 4.1.11	layout	wire_document_keeps_deep_note_links_across_a_reserved_column
+4.2.5/reference-and-warning-order-footnote	4.2.5 4.2.3	layout	wire_document_orders_note_lines_by_anchor_and_warnings_by_input
+4.2.5/short-paragraph-beside-footnotes-orphan-1	4.2.5 3.5.4	layout	wire_document_prices_short_paragraphs_in_the_space_left_by_notes
+4.2.5/short-paragraph-beside-footnotes-orphan-2	4.2.5 3.5.4	layout	wire_document_prices_short_paragraphs_in_the_space_left_by_notes
+4.2.5/split-footnote-before-local-mark-2-columns	4.2.5	layout	wire_document_carries_a_split_footnote_before_the_next_mark wire_document_checks_document_suite_data_before_recomputing
+4.2.5/split-footnote-before-local-mark-one-column	4.2.5	layout	wire_document_carries_a_split_footnote_before_the_next_mark wire_document_checks_document_suite_partitions_and_continuations
+4.2.6/note-gap-rounding-sidenote-first-89-second-136	4.2.6	layout	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/note-gap-rounding-sidenote-first-89-second-137	4.2.6	layout.line-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/note-gap-rounding-sidenote-first-90-second-136	4.2.6	layout.sidenote-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/note-gap-rounding-sidenote-first-90-second-137	4.2.6	layout.line-does-not-fit	wire_document_counts_the_rounded_note_gap_and_checks_parallel_lines_first
+4.2.6/outer-edge-of-sidenotes	4.2.6	layout	wire_document_rechecks_a_single_margin_note_kind_across_blocks wire_document_rechecks_the_outer_edge_of_every_sidenote
+4.2.6/reference-and-warning-order-sidenote	4.2.6 4.2.3	layout	wire_document_orders_note_lines_by_anchor_and_warnings_by_input
+4.2.6/sidenote-after-table	4.2.6	layout	wire_document_sidenote_waits_for_a_column_with_room_after_a_table
+4.2.6/sidenote-from-even-page-to-lowest-column	4.2.6	layout	wire_document_sidenote_reaches_the_lowest_column_from_the_even_page
+4.2.6/sidenote-surplus-before-break-page-note-length-1	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-surplus-before-break-page-note-length-2	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-surplus-before-break-recto-note-length-2	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-surplus-before-break-verso-note-length-2	4.2.6	layout	wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break
+4.2.6/sidenote-too-deep-for-empty-column	4.2.6	layout.sidenote-does-not-fit	wire_document_sidenote_refuses_a_line_that_cannot_fit_an_empty_column
+4.2.6/split-sidenote-before-local-note	4.2.6	layout	wire_document_sidenote_carries_split_lines_ahead_of_local_notes
+4.2.7/deep-margin-note	4.2.7	layout.line-does-not-fit	wire_document_refuses_a_deep_parallel_line_and_continues
+4.2.7/margin-area-reserves-body-space-foot-parallel-area	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-foot-zero-clearance	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-fore-edge-parallel-area	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-fore-edge-zero-clearance	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-head-parallel-area	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-head-zero-clearance	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-right-parallel-area	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-area-reserves-body-space-right-zero-clearance	4.2.7 2.2.4	layout	wire_document_reserves_the_parallel_area_before_placing_body_columns
+4.2.7/margin-note-starts-on-facing-page	4.2.7	layout	wire_document_accepts_parallel_notes_that_start_on_the_facing_page wire_document_rejects_a_parallel_note_before_the_spread_of_its_mark
+4.2.7/margin-notes-excluded-from-body-breaks-parallel-body-only	4.2.7	layout	wire_document_keeps_parallel_notes_out_of_the_body_break_search
+4.2.7/margin-notes-excluded-from-body-breaks-parallel-mixed	4.2.7	layout	wire_document_keeps_parallel_notes_out_of_the_body_break_search
+4.2.7/note-carry-in-reference-order-fore-edge	4.2.7	layout	wire_document_carries_parallel_notes_in_stable_reference_order
+4.2.7/note-carry-in-reference-order-right	4.2.7	layout	wire_document_carries_parallel_notes_in_stable_reference_order
+4.2.7/vertical-note-adjustment-note-length-1-foot-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-1-head-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-2-foot-page	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-2-foot-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-2-head-page	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-2-head-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-3-foot-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.2.7/vertical-note-adjustment-note-length-3-head-spread	4.2.7	layout	wire_document_adjusts_parallel_notes_over_the_selected_vertical_spread
+4.3.1/figure-anchor-across-empty-paragraphs	4.3.1	layout	wire_document_keeps_illustrations_on_their_paragraph_across_empty_sources
+4.3.1/first-figure-failure-deep	4.3.1	layout.illustration-does-not-fit	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+4.3.1/first-figure-failure-span	4.3.1	layout.illustration-does-not-fit	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+4.3.1/first-figure-failure-wide	4.3.1	layout.illustration-does-not-fit	wire_document_reports_the_first_oversize_illustration_before_paged_block_refusals
+4.3.2/figure-below-spanning-heading-horizontal	4.3.2 4.1.11	layout	wire_document_reserves_the_picture_below_the_spanning_heading
+4.3.2/figure-below-spanning-heading-vertical	4.3.2 4.1.11	layout	wire_document_reserves_the_picture_below_the_spanning_heading
+4.3.2/figure-precedes-spanning-heading-auto-depth-24-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-auto-depth-25-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-auto-depth-25-span-2	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-auto-depth-48-span-2	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-page-depth-25-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-precedes-spanning-heading-verso-depth-25-span-1	4.3.2 4.1.11	layout	wire_document_excludes_booked_pictures_from_spanning_headings
+4.3.2/figure-reference-below-spanning-heading-horizontal	4.3.2 4.1.11	layout	wire_document_shifts_the_reference_below_the_spanning_heading
+4.3.2/figure-reference-below-spanning-heading-vertical	4.3.2 4.1.11	layout	wire_document_shifts_the_reference_below_the_spanning_heading
+4.3.2/first-figure-breaks-tied-cuts-2-columns-horizontal	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/first-figure-breaks-tied-cuts-2-columns-vertical	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/first-figure-breaks-tied-cuts-one-column-horizontal	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/first-figure-breaks-tied-cuts-one-column-vertical	4.3.2	layout	wire_document_breaks_equal_text_cuts_by_the_first_relative_picture
+4.3.2/free-lines-before-deferred-figure-horizontal	4.3.2	layout	wire_document_fills_free_lines_before_a_deferred_picture
+4.3.2/free-lines-before-deferred-figure-vertical	4.3.2	layout	wire_document_fills_free_lines_before_a_deferred_picture
+4.3.2/relative-figure-after-deep-lines	4.3.2	layout	wire_document_reserves_relative_pictures_after_deep_lines
+4.3.2/relative-figure-after-wrapped-text-depth-20-horizontal	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-66-horizontal	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-66-vertical	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-67-horizontal	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-after-wrapped-text-depth-67-vertical	4.3.2	layout	wire_document_reserves_relative_pictures_after_wrapped_text
+4.3.2/relative-figure-before-anchor-movement-depth-20-one-column-horizontal	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-65-one-column-horizontal	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-66-2-columns-horizontal	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-66-one-column-horizontal	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-66-one-column-vertical	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-67-2-columns-horizontal	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-67-2-columns-vertical	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/relative-figure-before-anchor-movement-depth-67-one-column-horizontal	4.3.2	layout	wire_document_places_the_illustration_before_moving_its_anchor
+4.3.2/weighted-figure-after-heading-2-columns-horizontal-depth-67	4.3.2 4.1.6	layout	wire_document_preserves_the_weighted_figure_boundary_after_a_heading
+4.3.2/weighted-figure-after-heading-one-column-horizontal-depth-66	4.3.2 4.1.6	layout	wire_document_preserves_the_weighted_figure_boundary_after_a_heading
+4.3.2/weighted-figure-after-heading-one-column-horizontal-depth-67	4.3.2 4.1.6	layout	wire_document_preserves_the_weighted_figure_boundary_after_a_heading
+4.3.2/weighted-figure-after-heading-one-column-vertical-depth-66	4.3.2 4.1.6	layout	wire_document_preserves_the_weighted_figure_boundary_after_a_heading
+4.3.2/weighted-figure-equal-weight	4.3.2	layout	wire_document_honors_custom_illustration_weights_and_refuses_an_oversize_item
+4.3.2/weighted-figure-too-deep	4.3.2	layout.illustration-does-not-fit	wire_document_honors_custom_illustration_weights_and_refuses_an_oversize_item
+4.3.2/wrap-only-intersecting-lines-horizontal-inline-end	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
+4.3.2/wrap-only-intersecting-lines-horizontal-inline-start	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
+4.3.2/wrap-only-intersecting-lines-vertical-inline-end	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
+4.3.2/wrap-only-intersecting-lines-vertical-inline-start	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
+4.4.6/continuation-counts-as-paragraph-split-horizontal	4.4.6 3.5.4	layout	wire_document_counts_a_table_continuation_as_a_paragraph_split
+4.4.6/continuation-counts-as-paragraph-split-vertical	4.4.6 3.5.4	layout	wire_document_counts_a_table_continuation_as_a_paragraph_split
+4.4.6/fragments-across-reserved-column-horizontal	4.4.6 4.1.11	layout	wire_document_links_table_fragments_across_a_reserved_column
+4.4.6/fragments-across-reserved-column-vertical	4.4.6 4.1.11	layout	wire_document_links_table_fragments_across_a_reserved_column
+4.4.6/inseparable-table-rows-oversize-table-horizontal	4.4.6	layout.table-does-not-fit	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/inseparable-table-rows-oversize-table-vertical	4.4.6	layout.table-does-not-fit	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/inseparable-table-rows-tabular-horizontal	4.4.6	layout	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/inseparable-table-rows-tabular-vertical	4.4.6	layout	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/single-column-table-refusal	4.4.6	layout.table-does-not-fit	wire_document_checks_document_suite_data_before_recomputing
+4.4.6/table-below-spanning-heading-horizontal	4.4.6 4.1.11	layout	wire_document_resumes_tables_below_spanning_headings
+4.4.6/table-below-spanning-heading-vertical	4.4.6 4.1.11	layout	wire_document_resumes_tables_below_spanning_headings
+4.4.6/table-between-wrapped-figure-and-note	4.4.6 4.3.4 4.2.5	layout	wire_document_splits_a_table_between_a_wrapped_figure_and_footnotes
+4.4.6/table-continuation-capacity-second-table-blocked	4.4.6	layout.table-does-not-fit	wire_document_distinguishes_a_blocked_continuation_from_an_unplaced_body
+4.4.6/table-continuation-capacity-second-table-odd-page	4.4.6	layout	wire_document_distinguishes_a_blocked_continuation_from_an_unplaced_body
+4.4.6/table-over-four-pages-figure-300	4.4.6	layout	wire_document_tables_match_the_four_pages_of_figure_300
+4.4.6/table-size-before-search-exact-group-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-exact-group-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-excess-group-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-excess-group-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-exact-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-exact-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-excess-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-excess-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-wide-caption-sum-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-wide-caption-sum-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-width-before-continuation-fixed-width-before-search-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.4.6/table-width-before-continuation-fixed-width-before-search-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.4.6/table-width-before-continuation-widths-in-request-order-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.4.6/table-width-before-continuation-widths-in-request-order-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.5.1/interlinear-alignment-center-horizontal-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-center-vertical-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-end-horizontal-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-end-vertical-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-justify-horizontal-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-justify-vertical-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-start-horizontal-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-start-horizontal-indent-0-start-3	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-start-horizontal-indent-6-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-start-vertical-indent-0-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-start-vertical-indent-0-start-3	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-alignment-start-vertical-indent-6-start-0	4.5.1	layout	wire_document_aligns_interlinear_marks_inside_the_line
+4.5.1/interlinear-mark-keeps-body-cells-emphasis-dots-horizontal-single	4.5.1 3.3.9	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-emphasis-dots-vertical-single	4.5.1 3.3.9	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-reference-mark-horizontal-single	4.5.1 4.2.3	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-reference-mark-vertical-single	4.5.1 4.2.3	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-ruby-horizontal-single	4.5.1 3.3	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-ruby-vertical-single	4.5.1 3.3	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-script-horizontal-paired	4.5.1 3.7.1 3.3.9	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-script-horizontal-single	4.5.1 3.7.1	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-script-vertical-paired	4.5.1 3.7.1 3.3.9	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-mark-keeps-body-cells-script-vertical-single	4.5.1 3.7.1	layout	wire_document_interlinear_marks_preserve_the_body_cells
+4.5.1/interlinear-marks-on-headings-cut-in-heading-horizontal	4.5.1 4.1.1	layout	wire_document_interlinear_marks_remain_visible_on_headings
+4.5.1/interlinear-marks-on-headings-cut-in-heading-vertical	4.5.1 4.1.1	layout	wire_document_interlinear_marks_remain_visible_on_headings
+4.5.1/interlinear-marks-on-headings-heading-horizontal	4.5.1 4.1.1	layout	wire_document_interlinear_marks_remain_visible_on_headings
+4.5.1/interlinear-marks-on-headings-heading-vertical	4.5.1 4.1.1	layout	wire_document_interlinear_marks_remain_visible_on_headings
+4.5.1/interlinear-marks-on-headings-run-in-heading-horizontal	4.5.1 4.1.1	layout	wire_document_interlinear_marks_remain_visible_on_headings
+4.5.1/interlinear-marks-on-headings-run-in-heading-vertical	4.5.1 4.1.1	layout	wire_document_interlinear_marks_remain_visible_on_headings
+4.5.1/interlinear-space-in-paginated-rows-horizontal	4.5.1	layout	wire_document_rechecks_interlinear_space_in_paginated_rows
+4.5.1/interlinear-space-in-paginated-rows-vertical	4.5.1	layout	wire_document_rechecks_interlinear_space_in_paginated_rows
+4.5.3/closing-column-balance-horizontal-10-blocks-page	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-horizontal-19-blocks-no-heading	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-horizontal-5-blocks-column	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-horizontal-7-blocks-no-heading	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-horizontal-7-blocks-verso	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-horizontal-8-blocks-recto	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-vertical-10-blocks-page	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+4.5.3/closing-column-balance-vertical-7-blocks-no-heading	4.5.3	layout	wire_document_balances_only_horizontal_closing_columns
+document-limits/single-cluster-without-constructs-or-stops	document-limits	layout	wire_document_accepts_the_last_construct_and_tab_stop
+document-limits/last-permitted-construct-and-tab-stop	document-limits	layout	wire_document_accepts_the_last_construct_and_tab_stop
+document-limits/widow-retry-at-budget	document-limits	layout	wire_document_charges_the_widow_retry_to_the_same_paragraph
+document-limits/widow-retry-above-budget	document-limits	compose.transition-limit	wire_document_charges_the_widow_retry_to_the_same_paragraph
+document-limits/single-pass-under-budget	document-limits	layout	wire_document_charges_the_widow_retry_to_the_same_paragraph
+document-limits/note-has-too-many-stops	document-limits	compose.tab-stop-limit	wire_document_checks_note_limits_after_body_and_illustration_refusals
+document-limits/body-construct-limit-before-note	document-limits	compose.construct-limit	wire_document_checks_note_limits_after_body_and_illustration_refusals
+document-limits/body-break-before-limit	document-limits	input.break-inside-construct	wire_document_checks_note_limits_after_body_and_illustration_refusals
+document-limits/illustration-before-note	document-limits	layout.illustration-does-not-fit	wire_document_checks_note_limits_after_body_and_illustration_refusals
+document-limits/flow-construct-limit	document-limits	compose.construct-limit	wire_document_refuses_excess_constructs_before_excess_tab_stops
+document-limits/page-construct-limit	document-limits	compose.construct-limit	wire_document_refuses_excess_constructs_before_excess_tab_stops
+document-limits/empty-flow-after-refusal	document-limits	layout	wire_document_refuses_excess_constructs_before_excess_tab_stops wire_document_refuses_excess_tab_stops_even_in_an_empty_paragraph
+document-limits/flow-construct-limit-before-stop-limit	document-limits	compose.construct-limit	wire_document_refuses_excess_constructs_before_excess_tab_stops
+document-limits/page-construct-limit-before-stop-limit	document-limits	compose.construct-limit	wire_document_refuses_excess_constructs_before_excess_tab_stops
+document-limits/flow-stop-limit	document-limits	compose.tab-stop-limit	wire_document_refuses_excess_tab_stops_even_in_an_empty_paragraph
+document-limits/page-stop-limit	document-limits	compose.tab-stop-limit	wire_document_refuses_excess_tab_stops_even_in_an_empty_paragraph
+document-limits/flow-stop-limit-on-empty-paragraph	document-limits	compose.tab-stop-limit	wire_document_refuses_excess_tab_stops_even_in_an_empty_paragraph
+document-limits/page-stop-limit-on-empty-paragraph	document-limits	compose.tab-stop-limit	wire_document_refuses_excess_tab_stops_even_in_an_empty_paragraph
+document-limits/search-one-unit-over-budget	document-limits	compose.transition-limit	wire_document_refuses_only_work_above_the_paragraph_budget_and_continues
+document-limits/search-at-budget	document-limits	layout	wire_document_refuses_only_work_above_the_paragraph_budget_and_continues
+document-limits/all-breaks-reach-the-inspection-limit	document-limits	compose.transition-limit	wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections

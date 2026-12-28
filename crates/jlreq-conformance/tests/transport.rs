@@ -14,6 +14,7 @@ use std::{
 
 use serde_json::{Value, json};
 
+mod child_process;
 mod common;
 mod fixture_process;
 

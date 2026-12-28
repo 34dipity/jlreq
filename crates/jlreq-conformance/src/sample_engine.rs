@@ -888,12 +888,21 @@ mod tests {
     }
 
     #[test]
-    fn the_paragraph_reader_rejects_a_wrong_type_at_each_request_field() {
+    fn both_readers_reject_a_wrong_type_at_each_request_field() {
         let mut checked = 0_usize;
+        let mut documents = 0_usize;
         for line in include_str!("../suite.ndjson").lines() {
             let envelope = parse_json(line).expect("published case");
             let id = envelope["id"].as_str().expect("case identifier");
             let original = &envelope["request"];
+            if envelope["protocol"] == super::DOCUMENT_PROTOCOL {
+                let count = super::validation::check_field_types(id, original, |candidate| {
+                    super::read_document(candidate).is_err()
+                })
+                .expect("document request fields");
+                documents = documents.checked_add(count).expect("document field count");
+                continue;
+            }
             assert!(
                 !matches!(
                     super::parse_request(original),
@@ -911,6 +920,7 @@ mod tests {
             checked = checked.checked_add(count).expect("field count");
         }
         assert_eq!(checked, 10_916);
+        assert_eq!(documents, 39_982);
     }
 
     #[test]

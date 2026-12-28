@@ -592,8 +592,7 @@ Exit codes are fixed:
 | 2 | invalid JSON/input, protocol mismatch, process error, malformed response, or a fault in the runner itself |
 
 Responses may arrive in any order and are associated by their unique `id`.
-A duplicate,
-unknown, missing, or extra response is a protocol error.
+A duplicate, unknown, missing, or extra response is a protocol error.
 A valid response whose result differs from `expected` is a conformance difference.
 
 An engine answers every request it is sent, with a layout or with a refusal (the response model below says which), or it ends the run: a request it cannot read, or that is invalid in any way the protocol does not answer in band, stops the engine with exit status 2, and the runner exits 2 in turn.
@@ -690,9 +689,48 @@ cargo run -p jlreq-conformance -- run $engine
 The package has no library target.
 JSON parsing dependencies remain confined to this product and never become dependencies or features of `jlreq`.
 
-Suite envelopes carry a non-empty `rules` array beside `request` and `expected`.
-The coverage check uses the rule names.
-`run` strips both metadata fields before sending each request to an engine.
+## Published cases
+
+The [built-in suite](../../crates/jlreq-conformance/suite.ndjson) contains paragraph and document requests.
+Each record carries its own protocol identifier, a nonempty `rules` array, and an `expected` response.
+The runner strips `rules` and `expected` before sending a request.
+
+- Paragraph cases name rules from the [rule inventory](../../spec/derived/rules.tsv).
+- Document layouts and refusals cite numbered sections in the [section index](../../spec/derived/anchors.tsv).
+  The case ID begins with the first address.
+  The [document inventory](document-cases.tsv) lists the sections, the outcome of each case, and the tests that supplied the example.
+- The [resource suite](../../crates/jlreq-conformance/document-limits.ndjson) uses `document-limits` as its only rule.
+  The examples cover implementation limits, including the search budget of eight million inspections.
+
+Only paragraph cases contribute to paragraph rule coverage and the paragraph census.
+Each case ID must be unique across both suites.
+The [milestones](../../crates/jlreq-conformance/milestones/) partition the built-in suite.
+`just conform-documents` runs the resource suite on all four engines using a release build of the Rust runner and sample engine.
+The protocol tests also check transport failures, sequences of requests, and comparisons across inputs.
+
+To run the resource suite from the repository root, pass its path to the installed runner.
+
+```sh
+jlreq-conformance run --verbose jlreq-sample-engine crates/jlreq-conformance/document-limits.ndjson
+```
+
+To check paragraph behavior inside a document, apply the [filter](../../crates/jlreq-conformance/single-paragraph-documents.jq) to the built-in suite.
+The filter prefixes each paragraph ID with `paragraph/`.
+The filter moves the writing mode and line extent to the document.
+It creates one block named `p` and attaches the block ID to each line, diagnostic, or refusal.
+It leaves the paragraph's source ranges intact.
+The Bash example checks the exit status of `jaq`.
+It compares the converted IDs with every paragraph ID in the original order before running the engine.
+
+```bash
+cd crates/jlreq-conformance &&
+documents=$(jaq -c -f single-paragraph-documents.jq suite.ndjson) &&
+jaq -se --slurpfile suite suite.ndjson '
+  [$suite[] | select(.protocol == "jlreq.conformance.paragraph/1") | "paragraph/" + .id] as $ids
+  | length > 0 and map(.id) == $ids
+' <<< "$documents" &&
+jlreq-conformance run --verbose jlreq-sample-engine - <<< "$documents"
+```
 
 ## Independent reference engines
 

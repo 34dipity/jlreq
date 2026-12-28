@@ -36,6 +36,7 @@ path = [
   "crates/jlreq/tests/workload.txt",
   "crates/jlreq/tests/behavior.lock",
   "crates/jlreq-conformance/tests/behavior.lock",
+  "crates/jlreq-conformance/tests/document-limits.lock",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 jlreq contributors"
@@ -59,6 +60,7 @@ SPDX-License-Identifier = "MIT OR Apache-2.0"
 # They are a published deliverable rather than a fixture, which is why they are named separately from the block above (docs/design/conformance.md, docs/adr/0006).
 [[annotations]]
 path = [
+  "crates/jlreq-conformance/document-limits.ndjson",
   "crates/jlreq-conformance/document.schema.json",
   "crates/jlreq-conformance/protocol.schema.json",
   "crates/jlreq-conformance/suite.ndjson",
