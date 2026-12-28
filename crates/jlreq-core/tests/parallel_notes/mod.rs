@@ -3,7 +3,7 @@
 
 use super::{
     FixtureError, FlowLine, GridOfCells, InlineExtent, PageGrid, PagePoint, WritingMode, block,
-    ensure, ensure_eq,
+    blocks, ensure, ensure_eq,
 };
 
 #[test]
@@ -152,6 +152,44 @@ fn parallel_notes_check_both_edges_and_replace_a_previous_reservation() -> Resul
     ensure!(
         full.with_gaps(block(0), InlineExtent::from_units(i32::MAX - 16))
             .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_move_headings_tables_and_pictures_with_the_body() -> Result<(), FixtureError> {
+    use jlreq_core::{
+        BlockHeading, DividableTable, Illustration, PageCursor, ParallelNoteArea,
+        ParallelNoteEdge::Head, Size,
+    };
+
+    let grid = PageGrid::of_cells(8, 4, 10, 1)?
+        .with_gaps(block(4), InlineExtent::zero())?
+        .with_parallel_area(ParallelNoteArea::new(Head, 5, 3)?)?;
+    let mode = WritingMode::VerticalRl;
+    let mut cursor = PageCursor::new(grid, mode);
+    let group = cursor
+        .heading(BlockHeading::new(1)?, &blocks([8]))
+        .ok_or(FixtureError::Missing("heading"))?;
+    ensure_eq!(
+        group.first().map(|p| p.origin().coordinates()),
+        Some((108, 31))
+    );
+    let table = cursor
+        .table(DividableTable::new(grid.line_extent(), &blocks([8])))
+        .ok_or(FixtureError::Missing("table"))?;
+    ensure_eq!(
+        table.first().map(|p| p.position().origin().coordinates()),
+        Some((96, 31))
+    );
+    let rows = (0..12)
+        .map(|n| FlowLine::new(0..3, block(8), n))
+        .collect::<Result<Vec<_>, _>>()?;
+    let picture = Illustration::new(Size::new(InlineExtent::from_units(16), block(66))?);
+    let placed = grid.place_illustrations(mode, &rows, &[(5, picture)])?;
+    ensure_eq!(
+        placed.get(4).map(|p| p.position().origin().coordinates()),
+        Some((0, 39))
     );
     Ok(())
 }
