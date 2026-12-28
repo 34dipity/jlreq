@@ -3,7 +3,7 @@
 
 use super::{
     FixtureError, FlowLine, GridOfCells, InlineExtent, InputErrorCode, PageGrid, PagePoint,
-    WritingMode, block, blocks, ensure, ensure_eq, parallel_line, refused,
+    WritingMode, block, blocks, ensure, ensure_eq, refused,
 };
 
 #[test]
@@ -425,5 +425,53 @@ fn parallel_notes_pack_from_the_start_and_carry_before_local_references() -> Res
         ]
     );
     ensure!(grid.place_parallel_notes(&[])?.is_empty());
+    Ok(())
+}
+
+fn parallel_line(
+    page: usize,
+    at: Option<i32>,
+    depth: i32,
+    gap: i32,
+) -> Result<jlreq_core::ParallelNoteLine, jlreq_core::InputError> {
+    jlreq_core::ParallelNoteLine::new(
+        page,
+        at.map(jlreq_core::BlockOffset::from_units),
+        block(depth),
+        block(gap),
+    )
+}
+
+#[test]
+fn parallel_notes_require_a_target_and_room_for_each_line() -> Result<(), FixtureError> {
+    let grid = PageGrid::of_cells(2, 5, 5, 1)?;
+    for invalid in [
+        parallel_line(0, Some(0), 1, 0),
+        parallel_line(1, Some(-1), 1, 0),
+        parallel_line(1, Some(0), 0, 0),
+        parallel_line(1, Some(0), -1, 0),
+        parallel_line(1, Some(0), 1, -1),
+    ] {
+        ensure!(invalid.is_err());
+    }
+    let row = parallel_line(2, Some(0), 1, 1)?;
+    for rows in [
+        vec![parallel_line(1, None, 1, 0)?],
+        vec![parallel_line(1, Some(10), 1, 0)?],
+        vec![parallel_line(1, Some(0), 11, 0)?],
+        vec![row, parallel_line(3, None, 1, 0)?],
+        vec![row, parallel_line(1, Some(0), 1, 0)?],
+        vec![
+            parallel_line(usize::MAX, Some(0), 10, 0)?,
+            parallel_line(usize::MAX, None, 1, 0)?,
+        ],
+    ] {
+        ensure!(grid.place_parallel_notes(&rows).is_err());
+    }
+    let last = parallel_line(usize::MAX, Some(0), 10, 0)?;
+    ensure_eq!(
+        grid.place_parallel_notes(&[last])?,
+        [(usize::MAX, jlreq_core::BlockOffset::zero())]
+    );
     Ok(())
 }
