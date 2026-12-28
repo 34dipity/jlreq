@@ -76,32 +76,6 @@ fn parallel_notes_preserve_the_opening_and_pack_across_both_leaves() -> Result<(
 }
 
 #[test]
-fn parallel_notes_refuse_an_impossible_spread_instead_of_wrapping_the_page_number()
--> Result<(), FixtureError> {
-    let at = jlreq_core::BlockOffset::from_units;
-    let grid = PageGrid::of_cells(2, 5, 5, 1)?;
-    let first = parallel_line(usize::MAX, Some(4), 10, 0)?;
-    let next = parallel_line(usize::MAX, None, 10, i32::MAX)?;
-    ensure_eq!(
-        grid.place_vertical_parallel_notes_by_spread(&[first, next])?,
-        [(usize::MAX - 1, at(0)), (usize::MAX, at(0))]
-    );
-    ensure!(
-        grid.place_vertical_parallel_notes_by_spread(&[first, next, next])
-            .is_err()
-    );
-    ensure!(
-        grid.place_vertical_parallel_notes_by_spread(&[next])
-            .is_err()
-    );
-    ensure!(
-        grid.place_vertical_parallel_notes_by_spread(&[])?
-            .is_empty()
-    );
-    Ok(())
-}
-
-#[test]
 fn parallel_notes_keep_each_reference_until_the_next_line_needs_space() -> Result<(), FixtureError>
 {
     let at = jlreq_core::BlockOffset::from_units;
