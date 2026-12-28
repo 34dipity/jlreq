@@ -4,7 +4,8 @@
 # Reference engines
 
 Every directory under `engines/` is one reference engine, and its `engine.toml` states what it is.
-The gates and recipes that enumerate the engines read those manifests, and `just engines` writes this file from them, from each engine's milestone files and from `spec/`.
+The gates and recipes read the engine manifests.
+`just engines` builds the inventory from the manifests, shared milestone lists, engine selections, and `spec/`.
 `just engines-check` fails when it is stale.
 
 | Engine | Language | Directory | Gate | First required stage | One census |
