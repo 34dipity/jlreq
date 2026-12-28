@@ -329,3 +329,49 @@ fn the_census_reports_the_first_field_without_an_external_diff_tool() -> io::Res
     }
     Ok(())
 }
+
+#[test]
+fn only_the_pairs_with_a_changed_engine_contribute_to_the_totals() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    let request = |id| envelope(id, "request", "{}");
+    let answer = |id, width| envelope(id, "response", &format!(r#"{{"width":{width}}}"#));
+    let first = answer("a", 1);
+    let second = answer("b", 2);
+    let changed = [answer("b", 5), answer("a", 4)].concat();
+    for (name, text) in [
+        ("requests", [request("a"), request("b")].concat()),
+        ("first.answers", format!("{first}{second}")),
+        ("second.answers", format!("{second}{first}")),
+        ("third.answers", changed),
+        (
+            "engines.txt",
+            "a First=./first\nb Second=./second\nc Third=./third engine\n".to_owned(),
+        ),
+    ] {
+        write::file(&root.join(name), text.as_bytes()).expect("census input");
+    }
+    executable(
+        &root.join("third engine"),
+        "#!/bin/sh\ncat >/dev/null\ncat third.answers\n",
+    )
+    .expect("third engine");
+    let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args([
+            "census-all",
+            "./probe",
+            "committed.md",
+            "--engines",
+            "engines.txt",
+        ])
+        .current_dir(root)
+        .env("PATH", &census.path)
+        .output()
+        .expect("full census");
+    let report =
+        fs::read_to_string(root.join("target/census/conformance-run.md")).expect("run report");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(report.contains("First ↔ Second | First ↔ Third | Second ↔ Third"));
+    assert_eq!(report.matches("| 2 | 0 | 2 | 2 |").count(), 14);
+    assert!(report.ends_with("| **Total** | **28** | **0** | **28** | **28** |\n"));
+}

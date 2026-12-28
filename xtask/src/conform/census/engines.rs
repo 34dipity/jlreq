@@ -45,3 +45,20 @@ pub(super) fn parse(arguments: &[String]) -> io::Result<Vec<Engine<'_>>> {
     }
     Ok(engines)
 }
+
+pub(super) fn selection(file: &str) -> io::Result<Vec<String>> {
+    let contents = std::fs::read_to_string(file)
+        .map_err(|error| io::Error::new(error.kind(), format!("{file}: {error}")))?;
+    contents
+        .lines()
+        .map(|line| {
+            let Some((recipe, engine)) = line.split_once(' ') else {
+                return Err(invalid(format!("{file}: expected RECIPE LABEL=EXECUTABLE")));
+            };
+            if recipe.is_empty() || recipe.contains(char::is_whitespace) {
+                return Err(invalid(format!("{file}: invalid build recipe {recipe:?}")));
+            }
+            Ok(engine.to_owned())
+        })
+        .collect()
+}

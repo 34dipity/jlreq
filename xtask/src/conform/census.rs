@@ -213,7 +213,7 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     let [probe, published, arguments @ ..] = arguments else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "usage: census-all PROBE SUMMARY LABEL=EXECUTABLE LABEL=EXECUTABLE ...",
+            "usage: census-all PROBE SUMMARY (--engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
         ));
     };
     let output = Path::new(OUTPUT);
@@ -222,7 +222,11 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     let expected = std::fs::read(published);
     write::file(&record, b"Census incomplete.\n")?;
     write::file(&generated, b"")?;
-    let columns = engines(arguments)?;
+    let selection = match arguments {
+        [flag, file] if flag == "--engines" => engines::selection(file)?,
+        _ => arguments.to_vec(),
+    };
+    let columns = engines(&selection)?;
     let source = revision(Path::new("."))?;
     let (summary, mut findings) = collect(probe, &columns)?;
     if revision(Path::new("."))? != source {
