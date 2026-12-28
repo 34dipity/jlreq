@@ -365,6 +365,32 @@ echo 'b Second=./second' >> target/census/engines.txt
 }
 
 #[test]
+fn a_census_that_loses_its_reservation_preserves_the_new_marker() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    executable(
+        &root.join("first"),
+        "#!/bin/sh\ncat >/dev/null\necho replacement >target/census/running\ncat first.answers\n",
+    )
+    .expect("engine that changes the marker");
+    let output = census.run().expect("comparison");
+    let marker = root.join("target/census/running");
+    assert!(marker.try_exists().expect("marker state"));
+    assert_eq!(fs::read_to_string(marker).expect("marker"), "replacement\n");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        diagnostic(&output)
+            .expect("error")
+            .contains("target/census/running")
+    );
+    let report = root.join("target/census/conformance-run.md");
+    assert_eq!(
+        fs::read_to_string(report).expect("report"),
+        "Census incomplete.\n"
+    );
+}
+
+#[test]
 fn a_second_census_cannot_overwrite_an_active_run() {
     let census = Census::new("exit 2").expect("census commands");
     let directory = census.root.path().join("target/census");

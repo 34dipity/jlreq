@@ -50,11 +50,22 @@ impl Reservation {
         writeln!(marker, "{}", std::process::id())?;
         Ok(reservation)
     }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        let path = self.0.display();
+        let marker = fs::read_to_string(&self.0)
+            .map_err(|error| io::Error::new(error.kind(), format!("{path}: {error}")))?;
+        if marker == format!("{}\n", std::process::id()) {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!("lost the reservation at {path}")))
+        }
+    }
 }
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        if let Err(error) = remove_file(&self.0) {
+        if let Err(error) = self.check().and_then(|()| remove_file(&self.0)) {
             eprintln!("could not remove {}: {error}", self.0.display());
         }
     }

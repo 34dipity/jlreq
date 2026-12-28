@@ -203,19 +203,27 @@ fn measure(
 
 const OUTPUT: &str = "target/census";
 
-fn collect(probe: &str, columns: &[engines::Engine<'_>]) -> io::Result<(String, Vec<String>)> {
+fn collect(
+    probe: &str,
+    columns: &[engines::Engine<'_>],
+    reservation: &write::Reservation,
+) -> io::Result<(String, Vec<String>)> {
+    reservation.check()?;
     let registry = Path::new(OUTPUT).join("kinds");
     capture(probe, &["kinds"], None, &registry)?;
     let names = std::fs::read_to_string(registry)?;
     let mut rows = Vec::new();
     for kind in kinds(&names)? {
+        reservation.check()?;
         let requests = Path::new(OUTPUT).join(format!("{kind}.requests.ndjson"));
         capture(probe, &["generate", kind], None, &requests)?;
         for &(label, executable) in columns {
+            reservation.check()?;
             let name = label.to_ascii_lowercase();
             let raw = Path::new(OUTPUT).join(format!("{kind}.{name}.raw"));
             capture(executable, &[], Some(&requests), &raw)?;
         }
+        reservation.check()?;
         let (cases, counts) = measure(OUTPUT, kind, columns)?;
         println!("census {kind}: {}", report::requests(cases));
         rows.push((kind, cases, counts));
@@ -281,7 +289,7 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
         ));
     };
     let output = Path::new(OUTPUT);
-    let _reservation = write::Reservation::acquire(output.join("running"))?;
+    let reservation = write::Reservation::acquire(output.join("running"))?;
     write::file(&output.join(RUN_REPORT), b"Census incomplete.\n")?;
     write::file(&output.join(SUMMARY), b"")?;
     let source = revision(Path::new("."))?;
@@ -298,8 +306,9 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
     };
     record_run(output, published, &heading, || {
         let columns = engines(&selection)?;
-        let measured = collect(probe, &columns)?;
+        let measured = collect(probe, &columns, &reservation)?;
         check_source(&source)?;
+        reservation.check()?;
         Ok(measured)
     })
 }
