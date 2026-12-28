@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+4.1.10/earliest-unplaceable-block-blocked-row-horizontal-cut-in-heading
+4.1.10/earliest-unplaceable-block-blocked-row-vertical-cut-in-heading
+4.1.10/earliest-unplaceable-block-too-wide-horizontal-cut-in-heading
+4.1.10/earliest-unplaceable-block-too-wide-vertical-cut-in-heading
+4.1.10/earliest-unplaceable-block-unpaired-horizontal-cut-in-heading
+4.1.10/earliest-unplaceable-block-unpaired-vertical-cut-in-heading
+4.1.10/earliest-unplaceable-block-unreachable-horizontal-cut-in-heading
+4.1.10/earliest-unplaceable-block-unreachable-vertical-cut-in-heading
+4.1.10/earliest-unplaceable-block-unreached-table-horizontal-cut-in-heading
+4.1.10/earliest-unplaceable-block-unreached-table-vertical-cut-in-heading
+4.1.10/heading-at-column-foot-cut-in-foot
+4.1.10/heading-at-column-foot-cut-in-move
+4.1.10/heading-beside-body-lines-cut-in-three-horizontal
+4.1.10/heading-beside-body-lines-cut-in-three-vertical
+4.1.10/heading-beside-body-lines-cut-in-two-horizontal
+4.1.10/heading-beside-body-lines-cut-in-two-vertical

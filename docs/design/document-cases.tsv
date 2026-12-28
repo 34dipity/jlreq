@@ -224,3 +224,19 @@
 3.9.2/unlisted-null-cluster-ideographic	3.9.2	layout	wire_document_keeps_nul_in_an_unlisted_proportional_cluster
 3.9.2/unlisted-three-letter-cluster-by-frame	3.9.2	layout	wire_document_uses_the_declared_class_for_long_unlisted_clusters
 3.9.2/unlisted-three-letter-cluster-ideographic	3.9.2	layout	wire_document_uses_the_declared_class_for_long_unlisted_clusters
+4.1.10/earliest-unplaceable-block-blocked-row-horizontal-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-blocked-row-vertical-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-too-wide-horizontal-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-too-wide-vertical-cut-in-heading	4.1.10 2.5.2 4.4.6	layout.table-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unpaired-horizontal-cut-in-heading	4.1.10 2.5.2	layout.heading-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unpaired-vertical-cut-in-heading	4.1.10 2.5.2	layout.heading-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreachable-horizontal-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreachable-vertical-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreached-table-horizontal-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/earliest-unplaceable-block-unreached-table-vertical-cut-in-heading	4.1.10 2.5.2	layout.line-does-not-fit	wire_document_reports_the_first_unreachable_paragraph_before_an_unpaired_heading
+4.1.10/heading-at-column-foot-cut-in-foot	4.1.10	layout	wire_document_shares_cut_in_space_at_the_column_foot_by_request
+4.1.10/heading-at-column-foot-cut-in-move	4.1.10	layout	wire_document_shares_cut_in_space_at_the_column_foot_by_request
+4.1.10/heading-beside-body-lines-cut-in-three-horizontal	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.10/heading-beside-body-lines-cut-in-three-vertical	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.10/heading-beside-body-lines-cut-in-two-horizontal	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
+4.1.10/heading-beside-body-lines-cut-in-two-vertical	4.1.10	layout	wire_document_shares_cut_in_headings_with_two_or_three_body_lines
