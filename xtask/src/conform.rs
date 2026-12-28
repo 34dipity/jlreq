@@ -57,6 +57,7 @@ pub(crate) const CASES_DIR: &str = "crates/jlreq-conform/cases";
 pub(crate) const PROTOCOL_CASES_FILE: &str = "crates/jlreq-conformance/suite.ndjson";
 const PROTOCOL_SCHEMA_FILE: &str = "crates/jlreq-conformance/protocol.schema.json";
 const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
+const DOCUMENT_PROTOCOL: &str = "jlreq.conformance.document/1";
 const SPECIFICATION: &str = "jlreq-2020-08-11+unicode-17.0.0";
 /// The committed schema, published so nobody else has to use our reader.
 const SCHEMA_FILE: &str = "crates/jlreq-conform/cases.schema.json";
@@ -597,7 +598,16 @@ fn protocol_envelope_valid(
             ));
         }
     }
-    for (field, expected) in [("protocol", PROTOCOL), ("spec", SPECIFICATION)] {
+    let protocol = if body
+        .get("request")
+        .and_then(|request| request.get("blocks"))
+        .is_some()
+    {
+        DOCUMENT_PROTOCOL
+    } else {
+        PROTOCOL
+    };
+    for (field, expected) in [("protocol", protocol), ("spec", SPECIFICATION)] {
         if body.get(field).and_then(Json::as_text) != Some(expected) {
             problems.push(format!("{location}: `{field}` must be `{expected}`"));
         }
@@ -4229,6 +4239,30 @@ mod tests {
             let (problems, cases) =
                 examine_protocol_suite("suite.ndjson", &case.replace(name, wrong));
             assert_ne!(problems, Vec::<String>::new());
+            assert!(cases.is_empty());
+        }
+    }
+
+    #[test]
+    fn document_cases_keep_their_protocol_in_a_mixed_suite() {
+        let paragraph = published_case("3.3.9/emphasis-horizontal-mixed-size");
+        let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+        for input in [
+            format!("{document}\n{paragraph}"),
+            format!("{paragraph}\n{document}"),
+        ] {
+            let (problems, cases) = examine_protocol_suite("mixed", &input);
+            assert_eq!(problems, Vec::<String>::new());
+            assert_eq!(cases.len(), 2);
+        }
+        for other in [
+            "jlreq.conformance.paragraph/1",
+            "jlreq.conformance.document/10",
+            "jlreq.conformance/2",
+        ] {
+            let wrong = document.replace("jlreq.conformance.document/1", other);
+            let (problems, cases) = examine_protocol_suite("renamed", &wrong);
+            assert!(!problems.is_empty());
             assert!(cases.is_empty());
         }
     }
