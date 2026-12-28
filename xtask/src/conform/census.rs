@@ -259,6 +259,7 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
         ));
     };
     let output = Path::new(OUTPUT);
+    let _reservation = write::Reservation::acquire(output.join("running"))?;
     write::file(&output.join(RUN_REPORT), b"Census incomplete.\n")?;
     write::file(&output.join(SUMMARY), b"")?;
     let source = revision(Path::new("."))?;

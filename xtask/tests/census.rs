@@ -279,6 +279,33 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
 }
 
 #[test]
+fn a_second_census_cannot_overwrite_an_active_run() {
+    let census = Census::new("exit 2").expect("census commands");
+    let directory = census.root.path().join("target/census");
+    let marker = directory.join("running");
+    for run in ["first", "second"] {
+        let output = census.run().expect("short census");
+        assert_eq!(output.status.code(), Some(1), "{run}");
+        assert!(!marker.try_exists().expect("marker state"));
+    }
+    let record = directory.join("conformance-run.md");
+    let answers = directory.join("kind01.second.raw");
+    write::file(&marker, b"another run").expect("active census");
+    write::file(&record, b"in progress").expect("active report");
+    write::file(&answers, b"collecting").expect("active answers");
+    let rejected = census.run().expect("overlapping census");
+    assert_eq!(rejected.status.code(), Some(1));
+    assert_eq!(fs::read(&record).expect("report"), b"in progress");
+    assert_eq!(fs::read(&answers).expect("answers"), b"collecting");
+    assert_eq!(fs::read(&marker).expect("marker"), b"another run");
+    assert!(
+        diagnostic(&rejected)
+            .expect("reason")
+            .contains("target/census/running")
+    );
+}
+
+#[test]
 fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     let census = Census::new("exit 2")?;
     let root = census.root.path();

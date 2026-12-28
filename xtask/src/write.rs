@@ -35,6 +35,31 @@ pub(crate) fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+/// A marker that gives one command exclusive access to a set of output files.
+pub(crate) struct Reservation(PathBuf);
+
+impl Reservation {
+    pub(crate) fn acquire(path: PathBuf) -> io::Result<Self> {
+        if let Some(parent) = path.parent() {
+            directory(parent)?;
+        }
+        let mut marker = fs::File::create_new(&path).map_err(|error| {
+            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
+        let reservation = Self(path);
+        writeln!(marker, "{}", std::process::id())?;
+        Ok(reservation)
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if let Err(error) = remove_file(&self.0) {
+            eprintln!("could not remove {}: {error}", self.0.display());
+        }
+    }
+}
+
 /// Remove a scratch directory and its contents.
 ///
 /// # Errors
