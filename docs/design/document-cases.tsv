@@ -431,3 +431,32 @@
 4.3.2/wrap-only-intersecting-lines-horizontal-inline-start	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
 4.3.2/wrap-only-intersecting-lines-vertical-inline-end	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
 4.3.2/wrap-only-intersecting-lines-vertical-inline-start	4.3.2	layout	wire_document_wraps_only_the_lines_that_intersect_the_illustration
+4.4.6/continuation-counts-as-paragraph-split-horizontal	4.4.6 3.5.4	layout	wire_document_counts_a_table_continuation_as_a_paragraph_split
+4.4.6/continuation-counts-as-paragraph-split-vertical	4.4.6 3.5.4	layout	wire_document_counts_a_table_continuation_as_a_paragraph_split
+4.4.6/fragments-across-reserved-column-horizontal	4.4.6 4.1.11	layout	wire_document_links_table_fragments_across_a_reserved_column
+4.4.6/fragments-across-reserved-column-vertical	4.4.6 4.1.11	layout	wire_document_links_table_fragments_across_a_reserved_column
+4.4.6/inseparable-table-rows-oversize-table-horizontal	4.4.6	layout.table-does-not-fit	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/inseparable-table-rows-oversize-table-vertical	4.4.6	layout.table-does-not-fit	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/inseparable-table-rows-tabular-horizontal	4.4.6	layout	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/inseparable-table-rows-tabular-vertical	4.4.6	layout	wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation
+4.4.6/single-column-table-refusal	4.4.6	layout.table-does-not-fit	wire_document_checks_document_suite_data_before_recomputing
+4.4.6/table-below-spanning-heading-horizontal	4.4.6 4.1.11	layout	wire_document_resumes_tables_below_spanning_headings
+4.4.6/table-below-spanning-heading-vertical	4.4.6 4.1.11	layout	wire_document_resumes_tables_below_spanning_headings
+4.4.6/table-between-wrapped-figure-and-note	4.4.6 4.3.4 4.2.5	layout	wire_document_splits_a_table_between_a_wrapped_figure_and_footnotes
+4.4.6/table-continuation-capacity-second-table-blocked	4.4.6	layout.table-does-not-fit	wire_document_distinguishes_a_blocked_continuation_from_an_unplaced_body
+4.4.6/table-continuation-capacity-second-table-odd-page	4.4.6	layout	wire_document_distinguishes_a_blocked_continuation_from_an_unplaced_body
+4.4.6/table-over-four-pages-figure-300	4.4.6	layout	wire_document_tables_match_the_four_pages_of_figure_300
+4.4.6/table-size-before-search-exact-group-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-exact-group-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-excess-group-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-excess-group-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-exact-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-exact-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-excess-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-later-excess-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-wide-caption-sum-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-size-before-search-wide-caption-sum-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_table_headers_first_rows_and_later_rows_before_search
+4.4.6/table-width-before-continuation-fixed-width-before-search-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.4.6/table-width-before-continuation-fixed-width-before-search-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.4.6/table-width-before-continuation-widths-in-request-order-horizontal	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
+4.4.6/table-width-before-continuation-widths-in-request-order-vertical	4.4.6	layout.table-does-not-fit	wire_document_checks_static_table_dimensions_before_continuation_fit
