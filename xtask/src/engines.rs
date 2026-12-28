@@ -183,15 +183,22 @@ fn stale(committed: &str, rendered: &str) -> Vec<String> {
 /// Every engine the tree holds, with its milestones, and everything that kept one from being read.
 type Discovered = (Vec<Manifest>, BTreeMap<String, Milestones>, Vec<String>);
 
-/// Read every manifest and every engine's milestone files.
+/// Read the manifests and shared lists, then select each engine's supported cases.
 fn read_engines(
     tracked: &[String],
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Discovered> {
     let (manifests, mut problems) = discover(tracked, &mut read)?;
     let mut partitions = BTreeMap::new();
+    let lists = match milestone_lists(tracked, &mut read)? {
+        Ok(lists) => lists,
+        Err(problem) => {
+            problems.push(problem.to_string());
+            return Ok((manifests, partitions, problems));
+        },
+    };
     for manifest in &manifests {
-        match milestones(tracked, &manifest.name, &mut read)? {
+        match lists.select(&manifest.name, &mut read)? {
             Ok(found) => {
                 partitions.insert(manifest.name.clone(), found);
             },
@@ -739,17 +746,6 @@ fn current_milestone(source: &str) -> Option<usize> {
     }
 }
 
-fn milestones(
-    tracked: &[String],
-    engine: &str,
-    mut read: impl FnMut(&str) -> io::Result<String>,
-) -> io::Result<Result<Milestones, EngineError>> {
-    match milestone_lists(tracked, &mut read)? {
-        Ok(lists) => lists.select(engine, read),
-        Err(problem) => Ok(Err(problem)),
-    }
-}
-
 /// The contents of the numbered milestone files in order.
 pub(crate) struct MilestoneLists {
     pub(crate) sources: Vec<String>,
@@ -1275,8 +1271,8 @@ mod tests {
 
     use super::{
         CAPTURED, Locale, Milestones, Mode, census_lines, class_runs, current_milestone, discover,
-        entries, field, ids_count, listed, listing, manifest, milestones, mode, quoted, records,
-        render, run, site_locale, stale, startup_figures, transcription_locale,
+        entries, field, ids_count, listed, listing, manifest, mode, quoted, records, render, run,
+        site_locale, stale, startup_figures, transcription_locale,
     };
     use crate::write::Scratch;
 
@@ -1480,6 +1476,58 @@ mod tests {
         assert_eq!(current_milestone("1\n1\n"), None);
         assert_eq!(current_milestone("1\n# note\n"), Some(1));
         assert_eq!(current_milestone("1\ninvalid\n"), None);
+    }
+
+    #[test]
+    fn a_shared_milestone_list_is_read_once() -> io::Result<()> {
+        let ocaml = well_formed("ocaml", "OCaml", "ja", "[\"en\"]");
+        let racket = well_formed("racket", "Racket", "en", "[\"ja\"]");
+        let (tracked, mut read) = fixture_checkout(&[
+            ("engines/ocaml/engine.toml", &ocaml),
+            ("engines/ocaml/build", ""),
+            ("engines/ocaml/test", ""),
+            ("engines/ocaml/milestones/CURRENT", "1\n"),
+            ("engines/racket/engine.toml", &racket),
+            ("engines/racket/build", ""),
+            ("engines/racket/test", ""),
+            ("engines/racket/milestones/CURRENT", "2\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "a\nb\n"),
+            ("crates/jlreq-conformance/milestones/M2.ids", "c\n"),
+        ]);
+        let mut calls = Vec::new();
+        let (_, selections, errors) = super::read_engines(&tracked, |path| {
+            if path.ends_with(".ids") {
+                calls.push(path.to_owned());
+            }
+            read(path)
+        })?;
+        assert_eq!(errors, Vec::<String>::new());
+        assert_eq!(selections.len(), 2);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            selections
+                .get("ocaml")
+                .map(|selected| selected.through(selected.current)),
+            Some(2)
+        );
+        assert_eq!(
+            selections
+                .get("racket")
+                .map(|selected| selected.through(selected.current)),
+            Some(3)
+        );
+        Ok(())
+    }
+
+    fn milestones(
+        tracked: &[String],
+        engine: &str,
+        mut read: impl FnMut(&str) -> io::Result<String>,
+    ) -> io::Result<Result<Milestones, super::EngineError>> {
+        match super::milestone_lists(tracked, &mut read)? {
+            Ok(lists) => lists.select(engine, read),
+            Err(problem) => Ok(Err(problem)),
+        }
     }
 
     /// A shared partition and the milestone selection for one engine.
