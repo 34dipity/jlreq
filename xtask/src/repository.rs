@@ -526,42 +526,52 @@ fn milestone_partition_violations(
                 "engines/{engine}/milestones/CURRENT must select a nonempty cumulative suite"
             ));
         }
-        let mut claimed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (milestone, source) in (1_usize..).zip(&lists.sources) {
-            for id in engines::milestone_entries(source) {
-                claimed.entry(id.to_owned()).or_default().push(milestone);
-            }
+        violations.extend(membership_violations(&published, &lists, manifest));
+    }
+    Ok(violations)
+}
+
+fn membership_violations(
+    published: &BTreeSet<String>,
+    lists: &engines::MilestoneLists,
+    manifest: &Manifest,
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    let engine = manifest.name.as_str();
+    let mut claimed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (milestone, source) in (1_usize..).zip(&lists.sources) {
+        for id in engines::milestone_entries(source) {
+            claimed.entry(id.to_owned()).or_default().push(milestone);
         }
-        for (id, milestones) in &claimed {
-            if milestones.len() > 1 {
-                violations.push(format!(
-                    "engines/{engine}/milestones: `{id}` is claimed by {count} milestones \
-                     ({named}); the files partition the suite, so a case stands in exactly one",
-                    count = milestones.len(),
-                    named = milestones
-                        .iter()
-                        .map(|milestone| format!("M{milestone}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-            }
-        }
-        for id in claimed.keys().filter(|id| !published.contains(*id)) {
+    }
+    for (id, milestones) in &claimed {
+        if milestones.len() > 1 {
             violations.push(format!(
-                "engines/{engine}/milestones: `{id}` is named by a milestone but is not \
-                 published in {PROTOCOL_SUITE}"
-            ));
-        }
-        for id in published.difference(&claimed.keys().cloned().collect()) {
-            violations.push(format!(
-                "engines/{engine}/milestones: `{id}` is published in {PROTOCOL_SUITE} and \
-                 named by no milestone, so `just {gate}` does not run it; add it to the \
-                 appropriate milestone",
-                gate = manifest.gate
+                "engines/{engine}/milestones: `{id}` appears {count} times ({named}) and must appear once",
+                count = milestones.len(),
+                named = milestones
+                    .iter()
+                    .map(|milestone| format!("M{milestone}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
     }
-    Ok(violations)
+    for id in claimed.keys().filter(|id| !published.contains(*id)) {
+        violations.push(format!(
+            "engines/{engine}/milestones: `{id}` is named by a milestone but is not \
+             published in {PROTOCOL_SUITE}"
+        ));
+    }
+    for id in published.difference(&claimed.keys().cloned().collect()) {
+        violations.push(format!(
+            "engines/{engine}/milestones: `{id}` is published in {PROTOCOL_SUITE} and \
+             named by no milestone, so `just {gate}` does not run it; add it to the \
+             appropriate milestone",
+            gate = manifest.gate
+        ));
+    }
+    violations
 }
 
 /// Hold prose census counts to the generated summary.
@@ -1389,7 +1399,7 @@ mod tests {
             ),
             (
                 "engines/a/milestones/M1.ids".to_owned(),
-                "a\n# comment\n\nb\nextra\n".to_owned(),
+                "a\n# comment\na\n\nb\nextra\n".to_owned(),
             ),
             ("engines/a/milestones/M2.ids".to_owned(), "b\n".to_owned()),
             ("engines/a/milestones/CURRENT".to_owned(), "2\n".to_owned()),
@@ -2087,7 +2097,8 @@ mod tests {
         assert_eq!(
             found,
             [
-                "engines/a/milestones: `b` is claimed by 2 milestones (M1, M2); the files partition the suite, so a case stands in exactly one",
+                "engines/a/milestones: `a` appears 2 times (M1, M1) and must appear once",
+                "engines/a/milestones: `b` appears 2 times (M1, M2) and must appear once",
                 "engines/a/milestones: `extra` is named by a milestone but is not published in crates/jlreq-conformance/suite.ndjson",
                 "engines/a/milestones: `c` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just a-gate` does not run it; add it to the appropriate milestone",
                 "engines/b/milestones: `b` is published in crates/jlreq-conformance/suite.ndjson and named by no milestone, so `just b-gate` does not run it; add it to the appropriate milestone",
