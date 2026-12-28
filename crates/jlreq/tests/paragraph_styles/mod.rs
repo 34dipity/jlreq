@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    DocumentBuilder, Error, FixtureError, ensure, ensure_eq, expected_layout_error, fixture_fonts,
-    layout_options,
+    Alignment, DocumentBuilder, Error, FixtureError, LineExtent, ensure, ensure_eq,
+    expected_layout_error, fixture_fonts, layout_options,
 };
 
 #[test]
@@ -87,5 +87,49 @@ fn paragraph_styles_reject_overlaps_and_splits() -> Result<(), Box<dyn Error>> {
     ensure_eq!(error.code(), "document.paragraph-style-splits-paragraph");
     ensure_eq!(error.range(), Some(0..10));
 
+    Ok(())
+}
+
+#[test]
+fn paragraph_style_accessors_preserve_authored_values() -> Result<(), Box<dyn Error>> {
+    let base = layout_options(240.0, 16.0)?;
+    let text = "ABC ABC\nABC ABC";
+    let first_paragraph = 0..7;
+    let stop = jlreq::TabStop::try_new(32.0, jlreq::TabAlignment::Start)?;
+    let style = jlreq::ParagraphStyle::new()
+        .with_line_extent(LineExtent::try_new(120.0)?)
+        .with_alignment(Alignment::End)
+        .with_style(jlreq::Style::book_2020())
+        .with_first_line_indent(8.0)?
+        .with_widow(jlreq::Widow::MinimumClusters(2))
+        .with_tab_stops([stop]);
+    ensure_eq!(style.line_extent(), Some(LineExtent::try_new(120.0)?));
+    ensure_eq!(style.alignment(), Some(Alignment::End));
+    ensure_eq!(style.style(), Some(&jlreq::Style::book_2020()));
+    ensure_eq!(style.first_line_indent(), Some(8.0));
+    ensure_eq!(style.widow(), Some(jlreq::Widow::MinimumClusters(2)));
+    ensure_eq!(style.tab_stops(), Some([stop].as_slice()));
+    {
+        let empty = jlreq::ParagraphStyle::new();
+        ensure_eq!(empty.line_extent(), None);
+        ensure_eq!(empty.alignment(), None);
+        ensure!(empty.style().is_none());
+        ensure_eq!(empty.first_line_indent(), None);
+        ensure_eq!(empty.widow(), None);
+        ensure!(empty.tab_stops().is_none());
+    }
+    let mut documented = DocumentBuilder::new(text);
+    documented.paragraph_style(first_paragraph.clone(), style.clone())?;
+    let document = documented.build()?;
+    let styles: Vec<_> = document.paragraph_styles().collect();
+    ensure_eq!(styles, [(first_paragraph, &style)]);
+
+    let configured = base
+        .with_widow(jlreq::Widow::MinimumClusters(2))
+        .with_first_line_indent(4.0)?
+        .with_tab_stops([stop]);
+    ensure_eq!(configured.widow(), jlreq::Widow::MinimumClusters(2));
+    ensure_eq!(configured.first_line_indent().to_bits(), 4.0_f32.to_bits());
+    ensure_eq!(configured.tab_stops(), [stop]);
     Ok(())
 }
