@@ -17,3 +17,17 @@
 2.3.1/page-columns-vertical-two-columns
 2.3.1/three-pages-in-two-spreads-horizontal
 2.3.1/three-pages-in-two-spreads-vertical
+2.5.2/continuous-lines-without-page-labels
+2.5.2/deep-body-before-table
+2.5.2/first-unplaceable-paragraph-later-overflow-horizontal
+2.5.2/first-unplaceable-paragraph-later-overflow-vertical
+2.5.2/first-unplaceable-paragraph-overflow-after-image-horizontal
+2.5.2/first-unplaceable-paragraph-overflow-after-image-vertical
+2.5.2/occupied-columns-in-reading-order-occupied-columns-2-columns
+2.5.2/occupied-columns-in-reading-order-occupied-columns-3-columns
+2.5.2/occupied-columns-in-reading-order-occupied-gap-3-columns
+2.5.2/paragraph-local-ranges-in-logical-order
+2.5.2/reserve-measured-line-depth-line-too-deep-one-column
+2.5.2/reserve-measured-line-depth-reserved-depth-2-columns
+2.5.2/reserve-measured-line-depth-reserved-depth-one-column
+2.5.2/vertical-single-paragraph
