@@ -24,6 +24,8 @@ fn executable(path: &Path, text: &str) -> io::Result<()> {
     fs::set_permissions(path, permissions)
 }
 
+const REVISION: &str = "4732136cf71834b7658e238ec764916e5b7d907b";
+
 struct Census {
     root: write::Scratch,
     path: OsString,
@@ -36,6 +38,19 @@ impl Census {
         let root = write::Scratch::empty(&format!("census-{}", caller.line()))?;
         let commands = root.path().join("bin");
         write::directory(&commands)?;
+        executable(
+            &commands.join("git"),
+            &format!(
+                r#"#!/bin/sh
+set -eu
+case "$3" in
+rev-parse) echo {REVISION} ;;
+status) exit 0 ;;
+*) exit 2 ;;
+esac
+"#
+            ),
+        )?;
         let target = root.path().join("target/debug");
         write::directory(&target)?;
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_xtask"), target.join("xtask"))?;
@@ -126,12 +141,27 @@ fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<
 }
 
 #[test]
-fn the_census_and_its_summary_name_the_paragraph_protocol() {
-    let generator = include_str!("../../engines/census-all.sh");
+fn the_census_and_its_summary_name_the_paragraph_protocol() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args([
+            "census-all",
+            "./probe",
+            "committed.md",
+            "First=./first",
+            "Second=./second",
+        ])
+        .current_dir(census.root.path())
+        .env("PATH", &census.path)
+        .output()?;
+    let report = fs::read_to_string(census.root.path().join("target/census/conformance-run.md"))?;
+    ensure_eq!(output.status.code(), Some(1));
+    ensure!(report.contains(REVISION));
     let summary = include_str!("../../docs/generated/conformance-summary.md");
     let line = "Protocol `jlreq.conformance.paragraph/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.";
-    assert_eq!(generator.matches(&format!("echo '{line}'")).count(), 1);
-    assert_eq!(summary.lines().filter(|&header| header == line).count(), 1);
+    ensure_eq!(report.lines().filter(|&header| header == line).count(), 1);
+    ensure_eq!(summary.lines().filter(|&header| header == line).count(), 1);
+    Ok(())
 }
 
 #[test]
@@ -176,6 +206,111 @@ fn census_pairs_responses_by_request_id_and_preserves_array_order() -> io::Resul
 }
 
 #[test]
+fn every_census_response_ends_with_a_line_feed() {
+    let requests = [
+        envelope("a", "request", "{}"),
+        envelope("b", "request", "{}"),
+    ]
+    .concat();
+    let answers = [
+        envelope("a", "response", "{}"),
+        envelope("b", "response", "{}"),
+    ]
+    .concat();
+    let truncated = answers.trim_end_matches('\n');
+    for (left, right) in [
+        (answers.as_str(), truncated),
+        (truncated, answers.as_str()),
+        (truncated, truncated),
+    ] {
+        let (output, _) = compare(&requests, left, right, "result").expect("unterminated stream");
+        let message = diagnostic(&output).expect("diagnostic");
+        assert_eq!(output.status.code(), Some(1));
+        assert!(message.contains(":2: missing line feed"), "{message}");
+    }
+    let (valid, _) = compare(
+        requests.trim_end_matches('\n'),
+        &answers,
+        &answers,
+        "result",
+    )
+    .expect("complete responses");
+    assert!(valid.status.success());
+}
+
+#[test]
+fn a_difference_report_cannot_replace_any_input() {
+    use std::os::unix::fs::{MetadataExt as _, symlink};
+
+    let census = Census::new("exit 2").expect("comparison files");
+    let root = census.root.path();
+    let inputs = ["requests", "first.answers", "second.answers"];
+    let inode = |path: &Path| fs::metadata(path).expect("file identity").ino();
+    for input in inputs {
+        let file = root.join(input);
+        let bytes = fs::read(&file).expect("input");
+        let identity = inode(&file);
+        let link = root.join(format!("{input}-symbolic"));
+        let alias = root.join(format!("{input}-hard"));
+        symlink(&file, &link).expect("symbolic link");
+        fs::hard_link(&file, &alias).expect("hard link");
+        for path in [&file, &link, &alias] {
+            let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+                .arg("census")
+                .args(inputs)
+                .arg(path)
+                .current_dir(root)
+                .output()
+                .expect("run comparison");
+            assert_eq!(fs::read(&file).expect("original input"), bytes);
+            assert_eq!(inode(path), identity);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(diagnostic(&output).expect("diagnostic").contains("input"));
+        }
+        assert!(fs::symlink_metadata(link).expect("link").is_symlink());
+    }
+}
+
+#[test]
+fn a_failed_comparison_preserves_the_last_complete_report() {
+    let census = Census::new("exit 2").expect("comparison files");
+    let root = census.root.path();
+    let run = || {
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .args([
+                "census",
+                "requests",
+                "first.answers",
+                "second.answers",
+                "changes",
+            ])
+            .current_dir(root)
+            .output()
+            .expect("run comparison")
+    };
+    let report = root.join("changes");
+    assert_eq!(run().status.code(), Some(1));
+    let previous = fs::read_to_string(&report).expect("previous report");
+    assert!(previous.contains("a $.response.advance"));
+    let second = root.join("second.answers");
+    let valid = envelope("a", "response", r#"{"advance":3}"#);
+    write::file(&second, format!("{valid}{{\n").as_bytes()).expect("broken answer");
+    let failed = run();
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(diagnostic(&failed).expect("error").contains("invalid JSON"));
+    assert_eq!(
+        fs::read_to_string(&report).expect("complete report"),
+        previous
+    );
+    let first = fs::read(root.join("first.answers")).expect("first answer");
+    write::file(&second, &first).expect("matching answers");
+    for _ in 0..2 {
+        assert!(run().status.success());
+        assert_eq!(fs::metadata(&report).expect("empty report").len(), 0);
+    }
+}
+
+#[test]
 fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
     let request = envelope("a", "request", "{}");
     let requests = [request.as_str(), &envelope("b", "request", "{}")].concat();
@@ -216,6 +351,167 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
 }
 
 #[test]
+fn the_revision_of_a_comparison_cannot_identify_a_prebuilt_engine() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    let report = root.join("target/census/conformance-run.md");
+    let direct = census.run().expect("direct comparison");
+    assert_eq!(direct.status.code(), Some(1));
+    let label = "The revision identifies the checkout that ran the comparison.";
+    assert!(
+        fs::read_to_string(&report)
+            .expect("prebuilt inputs")
+            .contains(label)
+    );
+    let just = r"#!/bin/sh
+set -eu
+echo 'a First=./first' > target/census/engines.txt
+echo 'b Second=./second' >> target/census/engines.txt
+";
+    executable(&root.join("bin/just"), just).expect("engine build");
+    let built = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args(["census-all", "./probe", "committed.md", "--build"])
+        .current_dir(root)
+        .env("PATH", &census.path)
+        .output()
+        .expect("build and compare");
+    assert_eq!(built.status.code(), Some(1));
+    let after = fs::read_to_string(&report).expect("local build");
+    assert!(after.contains(REVISION));
+    assert!(!after.contains(label));
+}
+
+#[test]
+fn a_census_checks_the_source_before_and_after_building_the_engines() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    let build = |script: &str| {
+        executable(&root.join("bin/just"), script).expect("build command");
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .args(["census-all", "./probe", "committed.md", "--build"])
+            .current_dir(root)
+            .env("PATH", &census.path)
+            .output()
+            .expect("census command")
+    };
+    let compile = r#"#!/bin/sh
+set -eu
+test "$1" = _build-census
+test -s target/census/running
+echo 'a First=./first' > target/census/engines.txt
+echo 'b Second=./second' >> target/census/engines.txt
+"#;
+    let git = root.join("bin/git");
+    let replacement = fs::read_to_string(&git)
+        .expect("Git command")
+        .replace(REVISION, &"b".repeat(40));
+    let changed = build(&format!(
+        "{compile}cat >bin/git <<'END'\n{replacement}END\n"
+    ));
+    assert_eq!(
+        fs::read_to_string(git).expect("changed revision"),
+        replacement
+    );
+    assert_eq!(changed.status.code(), Some(1));
+    assert!(diagnostic(&changed).expect("diagnostic").contains(REVISION));
+    assert!(
+        !root
+            .join("target/census/kinds")
+            .try_exists()
+            .expect("probe output")
+    );
+    let failed = build("#!/bin/sh\nexit 7\n");
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(
+        diagnostic(&failed)
+            .expect("build failure")
+            .contains("_build-census")
+    );
+    let measured = build(compile);
+    assert_eq!(measured.status.code(), Some(1));
+    assert!(
+        diagnostic(&measured)
+            .expect("counts")
+            .contains("First and Second differ on 14 requests")
+    );
+}
+
+#[test]
+fn a_census_that_loses_its_reservation_preserves_the_new_marker() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    executable(
+        &root.join("first"),
+        "#!/bin/sh\ncat >/dev/null\necho replacement >target/census/running\ncat first.answers\n",
+    )
+    .expect("engine that changes the marker");
+    let output = census.run().expect("comparison");
+    let marker = root.join("target/census/running");
+    assert!(marker.try_exists().expect("marker state"));
+    assert_eq!(fs::read_to_string(marker).expect("marker"), "replacement\n");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        diagnostic(&output)
+            .expect("error")
+            .contains("target/census/running")
+    );
+    let report = root.join("target/census/conformance-run.md");
+    assert_eq!(
+        fs::read_to_string(report).expect("report"),
+        "Census incomplete.\n"
+    );
+}
+
+#[test]
+fn a_census_stops_until_recovery_releases_the_directory() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let directory = census.root.path().join("target/census");
+    let recovery = directory.join("recovering");
+    write::directory(&recovery)?;
+    let report = directory.join("conformance-run.md");
+    write::file(&report, b"interrupted")?;
+
+    let refused = census.run()?;
+    ensure_eq!(refused.status.code(), Some(1));
+    ensure!(diagnostic(&refused)?.contains("target/census/recovering"));
+    ensure_eq!(fs::read(&report)?, b"interrupted");
+    ensure!(!directory.join("running").try_exists()?);
+    ensure!(!directory.join("kinds").try_exists()?);
+
+    write::remove_directory_tree(&recovery)?;
+    let retried = census.run()?;
+    ensure!(diagnostic(&retried)?.contains("First and Second differ on 14 requests"));
+    Ok(())
+}
+
+#[test]
+fn a_second_census_cannot_overwrite_an_active_run() {
+    let census = Census::new("exit 2").expect("census commands");
+    let directory = census.root.path().join("target/census");
+    let marker = directory.join("running");
+    for run in ["first", "second"] {
+        let output = census.run().expect("short census");
+        assert_eq!(output.status.code(), Some(1), "{run}");
+        assert!(!marker.try_exists().expect("marker state"));
+    }
+    let record = directory.join("conformance-run.md");
+    let answers = directory.join("kind01.second.raw");
+    write::file(&marker, b"another run").expect("active census");
+    write::file(&record, b"in progress").expect("active report");
+    write::file(&answers, b"collecting").expect("active answers");
+    let rejected = census.run().expect("overlapping census");
+    assert_eq!(rejected.status.code(), Some(1));
+    assert_eq!(fs::read(&record).expect("report"), b"in progress");
+    assert_eq!(fs::read(&answers).expect("answers"), b"collecting");
+    assert_eq!(fs::read(&marker).expect("marker"), b"another run");
+    assert!(
+        diagnostic(&rejected)
+            .expect("reason")
+            .contains("target/census/running")
+    );
+}
+
+#[test]
 fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     let census = Census::new("exit 2")?;
     let root = census.root.path();
@@ -223,7 +519,7 @@ fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     executable(&root.join("second"), &first)?;
     let output = census.run()?;
     let said = diagnostic(&output)?;
-    ensure_eq!(output.status.code(), Some(2));
+    ensure_eq!(output.status.code(), Some(1));
     ensure!(said.contains("Second duplicates First"), "{said}");
     ensure!(
         !root
@@ -285,27 +581,63 @@ fn a_difference_keeps_the_actual_diff_and_fails_the_census() -> io::Result<()> {
 }
 
 #[test]
-fn a_diff_tool_failure_keeps_its_status_and_diagnostic() -> io::Result<()> {
-    let census = Census::new("echo 'injected diff failure' >&2; exit 2")?;
-    let output = census.run()?;
-    let said = diagnostic(&output)?;
-    ensure_eq!(output.status.code(), Some(2), "{said}");
-    ensure!(said.contains("injected diff failure"), "{said}");
-    ensure!(said.contains("diff failed with status 2"), "{said}");
-    ensure!(!said.contains("differs between"), "{said}");
+fn the_census_reports_the_first_field_without_an_external_diff_tool() -> io::Result<()> {
+    for tool in ["exit 0", "echo failed >&2; exit 2"] {
+        let census = Census::new(tool)?;
+        let output = census.run()?;
+        let said = diagnostic(&output)?;
+        ensure_eq!(output.status.code(), Some(1), "{said}");
+        let path = census
+            .root
+            .path()
+            .join("target/census/kind01.first-second.diff");
+        ensure!(fs::read_to_string(path)?.contains("a $.response.advance"));
+    }
     Ok(())
 }
 
 #[test]
-fn diff_cannot_claim_equality_after_cmp_found_a_difference() -> io::Result<()> {
-    let census = Census::new("exit 0")?;
-    let output = census.run()?;
-    let said = diagnostic(&output)?;
-    ensure_eq!(output.status.code(), Some(1), "{said}");
-    ensure!(
-        said.contains("diff reported equality after cmp failed"),
-        "{said}"
-    );
-    ensure!(!said.contains("differs between"), "{said}");
-    Ok(())
+fn only_the_pairs_with_a_changed_engine_contribute_to_the_totals() {
+    let census = Census::new("exit 2").expect("census commands");
+    let root = census.root.path();
+    let request = |id| envelope(id, "request", "{}");
+    let answer = |id, width| envelope(id, "response", &format!(r#"{{"width":{width}}}"#));
+    let first = answer("a", 1);
+    let second = answer("b", 2);
+    let changed = [answer("b", 5), answer("a", 4)].concat();
+    for (name, text) in [
+        ("requests", [request("a"), request("b")].concat()),
+        ("first.answers", format!("{first}{second}")),
+        ("second.answers", format!("{second}{first}")),
+        ("third.answers", changed),
+        (
+            "engines.txt",
+            "a First=./first\nb Second=./second\nc Third=./third engine\n".to_owned(),
+        ),
+    ] {
+        write::file(&root.join(name), text.as_bytes()).expect("census input");
+    }
+    executable(
+        &root.join("third engine"),
+        "#!/bin/sh\ncat >/dev/null\ncat third.answers\n",
+    )
+    .expect("third engine");
+    let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args([
+            "census-all",
+            "./probe",
+            "committed.md",
+            "--engines",
+            "engines.txt",
+        ])
+        .current_dir(root)
+        .env("PATH", &census.path)
+        .output()
+        .expect("full census");
+    let report =
+        fs::read_to_string(root.join("target/census/conformance-run.md")).expect("run report");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(report.contains("First ↔ Second | First ↔ Third | Second ↔ Third"));
+    assert_eq!(report.matches("| 2 | 0 | 2 | 2 |").count(), 14);
+    assert!(report.ends_with("| **Total** | **28** | **0** | **28** | **28** |\n"));
 }

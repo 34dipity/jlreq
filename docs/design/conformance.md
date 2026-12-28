@@ -826,8 +826,81 @@ The comparator matches answers by request ID and ignores JSON object key order.
 It preserves array order and compares the entire response, including refusals.
 A difference, duplicate, missing or unexpected ID, malformed record, or file error fails the command.
 For each difference, `target/census/<kind>.haskell.diff` identifies the request and the first field that differs.
+The last request can omit the line feed.
+Every response must end with a line feed.
+A comparison for one engine keeps its requests and answers in `target/census/selected/<engine>/`.
+
+`xtask census` indexes the request IDs and byte offsets in the first engine's response file.
+It reads the second file in order and retrieves one matching answer at a time from the first.
+Memory use depends on the IDs and the largest individual records.
+Keep both files unchanged during the comparison.
+The first file must support seeking.
+
+Use a separate regular file for the difference report.
+The command rejects a symbolic link at the report path or a report that refers to an input.
+On Unix it compares device and inode numbers, which also identify hard links.
+On other systems it also rejects a separate file with the same bytes as an input.
+
+Choose a directory that limits access to the intended readers even if the report is readable by everyone.
+Use a private directory for confidential reports.
+On Unix the comparator copies the permission bits from an existing report.
+The replacement can have a different user ID, group ID, or access control list.
+
+You need permission to create a directory beside the report and to replace the report.
+Write access to an existing report alone is insufficient.
+In a directory with the sticky bit set, check that you can replace the existing file.
+
+The comparator creates a separate temporary directory beside the report.
+On Unix it requests mode `0700` for the directory before writing any responses.
+On Windows the comparator uses the default directory permissions.
+An interruption can leave an incomplete file in the temporary directory.
+
+The comparator writes the differences inside the temporary directory.
+It replaces the report only after both engines return exactly one valid envelope for every request ID.
+Matching responses produce an empty report, even on a repeat run.
+If the command fails to read or validate a response, the previous report stays in place.
+Check the command's diagnostic before using the file.
 
 `just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
-The [committed summary](../generated/conformance-summary.md) covers only the engines in its header.
-Replace it with `target/census/conformance-summary.md` only after all six pairs agree on the same revision and the only failure reports a stale summary.
+`just census-all` records the process ID in `target/census/running` before it builds the probe and the engines.
+A second full census stops before it can change the report or the answers.
+
+If an interruption leaves a marker, run `mkdir target/census/recovering` once to reserve the directory for recovery.
+If the command fails, leave both paths alone and use a separate checkout.
+While the directory exists, a new full census stops before it can build the engines or change the report.
+
+After you create the directory, read `target/census/running` again and identify the interrupted run.
+Check that `xtask`, the build tools, the probe, all the engines, and their descendants have stopped.
+A child can still write to a file after its parent exits.
+If the marker has changed or a writer might still be active, leave the marker alone.
+Remove the marker only after you confirm that it belongs to the interrupted run and all writers have stopped.
+If the marker disappears, leave any replacement in place.
+Use `rmdir target/census/recovering` to release only the directory you created.
+If ownership of either path is unclear, use a separate checkout.
+
+The build and the comparison read the same list of engines from `target/census/engines.txt`.
+The command rejects identical executables and compares labels without regard to case.
+For each pair of engines and each kind, `xtask census-all` counts each request ID once when any field differs.
+The file `target/census/<kind>.<first>-<second>.diff` gives the first difference and both responses for each such ID.
+
+The command prints the Git revision and writes it with the counts to `target/census/conformance-run.md`.
+The command checks the revision before the build, after the build, and after the comparisons.
+A `-dirty` suffix marks a checkout with local changes.
+When you supply executables directly to `xtask census-all`, the revision identifies only the checkout where you ran the comparison.
+Use a clean checkout and `just census-all` to refresh the published figures.
+A difference fails the check after the report lists all pairs and totals.
+An invalid stream or a failed engine stops the run without reporting agreement.
+
+After collection, the command reads the published figures and compares them with the measurements.
+The script `engines/census-all.sh` forwards its arguments to `xtask census-all`.
+Usage errors, invalid labels, and duplicate engines now return status 1 instead of 2.
+Different answers still return status 1.
+Read the diagnostic to distinguish the failures.
+The [committed summary](../generated/conformance-summary.md) omits the revision so unrelated commits leave the figures unchanged.
+
+If the only failure reports a stale summary, the diagnostic names a file under `target/census/refresh.<number>/`.
+The directory holds the candidate `conformance-summary.md` and the report `conformance-run.md` from the same run.
+Later runs can overwrite the files directly under `target/census/`.
+Check that the report names the clean revision and all six pairs agree.
+Copy the candidate from the directory in the diagnostic over the committed summary.
 Run `just census-all` again to verify the updated summary.

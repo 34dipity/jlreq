@@ -35,6 +35,42 @@ pub(crate) fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+/// A marker that gives one command exclusive access to a set of output files.
+pub(crate) struct Reservation(PathBuf);
+
+impl Reservation {
+    pub(crate) fn acquire(path: PathBuf) -> io::Result<Self> {
+        if let Some(parent) = path.parent() {
+            directory(parent)?;
+        }
+        let mut marker = fs::File::create_new(&path).map_err(|error| {
+            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
+        let reservation = Self(path);
+        writeln!(marker, "{}", std::process::id())?;
+        Ok(reservation)
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        let path = self.0.display();
+        let marker = fs::read_to_string(&self.0)
+            .map_err(|error| io::Error::new(error.kind(), format!("{path}: {error}")))?;
+        if marker == format!("{}\n", std::process::id()) {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!("lost the reservation at {path}")))
+        }
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if let Err(error) = self.check().and_then(|()| remove_file(&self.0)) {
+            eprintln!("could not remove {}: {error}", self.0.display());
+        }
+    }
+}
+
 /// Remove a scratch directory and its contents.
 ///
 /// # Errors
@@ -66,6 +102,95 @@ pub(crate) fn capture_file(path: &Path) -> io::Result<fs::File> {
         directory(parent)?;
     }
     fs::File::create(path)
+}
+
+#[cfg(unix)]
+fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    let a = fs::metadata(first)?;
+    let b = fs::metadata(second)?;
+    Ok(a.dev() == b.dev() && a.ino() == b.ino())
+}
+
+/// Without a portable file identity, protect even an identical copy of an input.
+#[cfg(not(unix))]
+fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
+    use std::io::Read as _;
+    let input = fs::metadata(second)?;
+    if !input.is_file() || fs::metadata(first)?.len() != input.len() {
+        return Ok(false);
+    }
+    let bytes = |path: &Path| fs::File::open(path).map(|file| io::BufReader::new(file).bytes());
+    for (a, b) in bytes(first)?.zip(bytes(second)?) {
+        if a? != b? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn report_permissions(report: &Path, inputs: [&str; 3]) -> io::Result<Option<fs::Permissions>> {
+    match fs::symlink_metadata(report) {
+        Ok(target) if !target.is_file() => Err(io::Error::other(
+            "expected a regular report separate from the inputs",
+        )),
+        Ok(target) => {
+            for input in inputs {
+                if same_file(report, Path::new(input))? {
+                    return Err(io::Error::other(format!(
+                        "report would replace input {input}"
+                    )));
+                }
+            }
+            fs::File::options().write(true).open(report)?;
+            Ok(Some(target.permissions()))
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn new_file(path: &Path) -> io::Result<fs::File> {
+    fs::File::create_new(path)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Only the writer publishes a complete comparison."
+)]
+pub(crate) fn comparison(
+    report: &Path,
+    inputs: [&str; 3],
+    compare: impl FnOnce(&Path) -> io::Result<usize>,
+) -> io::Result<usize> {
+    let parent = report
+        .parent()
+        .ok_or_else(|| io::Error::other("missing output directory"))?;
+    directory(parent)?;
+    let label = parent.join(
+        if report
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
+        {
+            "census-stage"
+        } else {
+            ".census-report"
+        },
+    );
+    let mut staging = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        staging.mode(0o700);
+    }
+    let stage = Scratch(numbered_directory(&label, || Ok(()), &mut staging)?);
+    let pending = stage.path().join("diff");
+    let count = compare(&pending)?;
+    if let Some(permissions) = report_permissions(report, inputs)? {
+        fs::set_permissions(&pending, permissions)?;
+    }
+    fs::rename(pending, report)?;
+    Ok(count)
 }
 
 /// Make `directory` exist and hold no file, creating it and the directories above it when it is missing.
@@ -211,12 +336,25 @@ pub(crate) fn job_directory(
     exclusive_directory(&base, check)
 }
 
-fn exclusive_directory(base: &Path, check: impl Fn() -> io::Result<()>) -> io::Result<PathBuf> {
+/// Create a numbered directory without replacing an existing entry.
+pub(crate) fn exclusive_directory(
+    base: &Path,
+    check: impl Fn() -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    numbered_directory(base, check, &mut fs::DirBuilder::new())
+}
+
+fn numbered_directory(
+    base: &Path,
+    check: impl Fn() -> io::Result<()>,
+    builder: &mut fs::DirBuilder,
+) -> io::Result<PathBuf> {
+    builder.recursive(false);
     let mut ordinal = 0_usize;
     loop {
         check()?;
         let path = base.with_extension(ordinal.to_string());
-        match fs::DirBuilder::new().recursive(false).create(&path) {
+        match builder.create(&path) {
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 ordinal = ordinal
@@ -646,6 +784,51 @@ mod tests {
     use std::{fs, io};
 
     use super::{Scratch, directory, emptied_directory, file};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_comparison_restricts_access_before_it_writes_any_answers() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let scratch = Scratch::new("report-directory-mode", &[]).expect("report folder");
+        let report = scratch.path().join("changes");
+        let mut access = None;
+        super::comparison(&report, ["left", "right", "requests"], |pending| {
+            let stage = pending.parent().expect("staging directory");
+            access = Some(fs::metadata(stage)?.permissions().mode() & 0o077);
+            file(pending, b"difference")?;
+            Ok(1)
+        })
+        .expect("complete comparison");
+        assert_eq!(access, Some(0));
+        assert_eq!(fs::read(&report).expect("report"), b"difference");
+    }
+
+    #[test]
+    fn a_report_can_have_the_next_staging_name() {
+        let scratch =
+            Scratch::new("report-name", &[(".census-report.0", "kept")]).expect("blocked name");
+        let root = scratch.path();
+        for name in [
+            "deep/.cen\u{17f}us-report.0",
+            ".census-report.1",
+            ".CENSUS-REPORT.2",
+            ".census-stage.0",
+            "census-stage.0",
+        ] {
+            let report = root.join(name);
+            let count = super::comparison(&report, ["left", "right", "requests"], |pending| {
+                file(pending, b"difference")?;
+                Ok(1)
+            });
+            assert!(matches!(count, Ok(1)));
+            assert_eq!(fs::read(&report).expect("report"), b"difference");
+        }
+        assert_eq!(
+            fs::read(root.join(".census-report.0")).expect("original"),
+            b"kept"
+        );
+    }
 
     #[test]
     fn a_file_is_written_below_directories_that_did_not_exist() {

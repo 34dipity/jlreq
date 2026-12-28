@@ -14,7 +14,9 @@
 //!
 //! Run bare, the gate writes the generated file, and with `--check` it fails when that file is stale.
 //! The file lists every engine, which transcription each one reads and cross-checks, each engine's milestones, and the figures from `spec/` that every engine's startup census checks its tables against.
-//! With `--census-args FILE` it writes the engines `engines/census-all.sh` compares, one to a line after the recipe that builds it: the Rust sample engine first, as the reference, then every engine whose `milestones/CURRENT` claims the whole suite.
+//! With `--census-args FILE` it writes the selection for `xtask census-all`.
+//! Each line gives the build recipe, the engine label, and the executable path.
+//! The Rust sample comes first, followed by every engine whose `milestones/CURRENT` covers the whole suite.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -822,9 +824,8 @@ pub(crate) fn milestone_lists(
     Ok(Ok(MilestoneLists { sources }))
 }
 
-/// The engines the census compares, each as `RECIPE LABEL=EXECUTABLE`: the recipe that builds it, then the argument `engines/census-all.sh` takes.
-///
-/// The sample engine comes first, because the script takes its first engine as the reference; an engine joins once its `CURRENT` claims the whole suite, because the census compares engines that answer every case the same.
+/// Each `RECIPE LABEL=EXECUTABLE` line tells the census which engine to build and compare.
+/// The sample comes first so the columns for the Rust comparisons stay together.
 fn census_lines(
     manifests: &[Manifest],
     milestones: &BTreeMap<String, Milestones>,
