@@ -860,6 +860,23 @@ fn each_document_limit_stream_gets_an_independent_deadline() {
 }
 
 #[test]
+fn a_single_engine_comparison_keeps_its_inputs_out_of_the_full_census() {
+    let source = read("Justfile").expect("Justfile");
+    let recipes = recipes(&source);
+    let single = recipes.get("census-engine").expect("single comparison");
+    let files = [
+        r#"selected="{{ census_dir }}/selected/$engine""#,
+        r#"mkdir -p "$selected""#,
+        r#"requests="$selected/$kind.requests.ndjson""#,
+        r#"{{ census_probe }} generate "$kind" > "$requests""#,
+        r#""$executable" < "$requests" > "$selected/$kind.$engine.raw""#,
+        r#"{{ sample_engine }} < "$requests" > "$selected/$kind.rust.raw""#,
+        r#"cargo run --quiet -p xtask -- census "$requests" "$selected/$kind.rust.raw" "$selected/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff""#,
+    ];
+    assert!(single.body.ends_with(&files.map(str::to_owned)));
+}
+
+#[test]
 fn build_every_selected_engine_before_comparing_answers() {
     let source = read("Justfile").expect("Justfile");
     let recipes = recipes(&source);

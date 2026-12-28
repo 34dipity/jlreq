@@ -897,12 +897,13 @@ census-engine engine kind: ocaml-build _sample-engine
     build=$(just _manifest "$engine" build)
     executable=$(just _manifest "$engine" executable)
     just "$build"
-    mkdir -p {{ census_dir }}
-    requests={{ census_dir }}/$kind.requests.ndjson
+    selected="{{ census_dir }}/selected/$engine"
+    mkdir -p "$selected"
+    requests="$selected/$kind.requests.ndjson"
     {{ census_probe }} generate "$kind" > "$requests"
-    "$executable" < "$requests" > "{{ census_dir }}/$kind.$engine.raw"
-    {{ sample_engine }} < "$requests" > "{{ census_dir }}/$kind.rust.raw"
-    cargo run --quiet -p xtask -- census "$requests" "{{ census_dir }}/$kind.rust.raw" "{{ census_dir }}/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff"
+    "$executable" < "$requests" > "$selected/$kind.$engine.raw"
+    {{ sample_engine }} < "$requests" > "$selected/$kind.rust.raw"
+    cargo run --quiet -p xtask -- census "$requests" "$selected/$kind.rust.raw" "$selected/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff"
 
 # Compare the OCaml engine with the Rust sample engine.
 census kind:
