@@ -223,36 +223,23 @@ fn collect(probe: &str, columns: &[engines::Engine<'_>]) -> io::Result<(String, 
     render(columns, &rows)
 }
 
-fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
-    let [probe, published, arguments @ ..] = arguments else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: census-all PROBE SUMMARY (--engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
-        ));
-    };
-    let output = Path::new(OUTPUT);
-    let generated = output.join("conformance-summary.md");
-    let record = output.join("conformance-run.md");
-    let expected = std::fs::read(published);
-    write::file(&record, b"Census incomplete.\n")?;
-    write::file(&generated, b"")?;
-    let selection = match arguments {
-        [flag, file] if flag == "--engines" => engines::selection(file)?,
-        _ => arguments.to_vec(),
-    };
-    let columns = engines(&selection)?;
-    let source = revision(Path::new("."))?;
-    let (summary, mut findings) = collect(probe, &columns)?;
-    if revision(Path::new("."))? != source {
-        return Err(invalid(format!(
-            "the source changed during the census of {source}"
-        )));
-    }
+const RUN_REPORT: &str = "conformance-run.md";
+const SUMMARY: &str = "conformance-summary.md";
+
+fn record_run(
+    output: &Path,
+    published: &str,
+    source: &str,
+    measure: impl FnOnce() -> io::Result<(String, Vec<String>)>,
+) -> io::Result<Vec<String>> {
+    let (summary, mut findings) = measure()?;
     let notes = findings.join("\n");
     let measured = format!("Source revision `{source}`.\n\n{notes}\n\n{summary}");
-    write::file(&record, measured.as_bytes())?;
+    write::file(&output.join(RUN_REPORT), measured.as_bytes())?;
     println!("{measured}");
     if findings.is_empty() {
+        let generated = output.join(SUMMARY);
+        let expected = std::fs::read(published);
         write::file(&generated, summary.as_bytes())?;
         if expected? != summary.as_bytes() {
             findings.push(format!(
@@ -262,6 +249,33 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
         }
     }
     Ok(findings)
+}
+
+fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [probe, published, arguments @ ..] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census-all PROBE SUMMARY (--engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
+        ));
+    };
+    let output = Path::new(OUTPUT);
+    write::file(&output.join(RUN_REPORT), b"Census incomplete.\n")?;
+    write::file(&output.join(SUMMARY), b"")?;
+    let source = revision(Path::new("."))?;
+    record_run(output, published, &source, || {
+        let selection = match arguments {
+            [flag, file] if flag == "--engines" => engines::selection(file)?,
+            _ => arguments.to_vec(),
+        };
+        let columns = engines(&selection)?;
+        let measured = collect(probe, &columns)?;
+        if revision(Path::new("."))? != source {
+            return Err(invalid(format!(
+                "the source changed during the census of {source}"
+            )));
+        }
+        Ok(measured)
+    })
 }
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
@@ -504,6 +518,31 @@ mod tests {
         let result = crate::gate("census-all").map(|gate| (gate.run)(&[]));
         assert!(
             matches!(result, Some(Err(error)) if error.kind() == io::ErrorKind::InvalidInput && error.to_string().contains("PROBE SUMMARY"))
+        );
+    }
+
+    #[test]
+    fn compare_the_published_summary_at_the_end_of_collection() {
+        let scratch = write::Scratch::new("late-summary", &[("published", "measured")])
+            .expect("initial summary");
+        let output = scratch.path();
+        let published = output.join("published");
+        let path = published.to_str().expect("published path");
+        let collect = |replacement: &[u8]| {
+            super::record_run(output, path, "worktree-dirty", || {
+                write::file(&published, replacement)?;
+                Ok(("measured".to_owned(), Vec::new()))
+            })
+            .expect("comparison")
+        };
+
+        let stale = collect(b"changed");
+        assert!(matches!(stale.as_slice(), [reason] if reason.contains("is stale")));
+        assert_eq!(collect(b"measured"), Vec::<String>::new());
+        let generated = output.join("conformance-summary.md");
+        assert_eq!(
+            std::fs::read(generated).expect("measured summary"),
+            b"measured"
         );
     }
 
