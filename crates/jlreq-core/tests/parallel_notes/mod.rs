@@ -53,3 +53,33 @@ fn parallel_notes_share_the_body_depth_but_keep_their_own_measure() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn parallel_notes_at_the_fore_edge_move_only_the_even_body() -> Result<(), FixtureError> {
+    use jlreq_core::{
+        BlockOffset, ParallelNoteArea,
+        ParallelNoteEdge::{ForeEdge, Right},
+    };
+    let at = BlockOffset::from_units;
+    let grid = PageGrid::of_cells(8, 3, 2, 2)?.with_gaps(block(4), InlineExtent::from_units(16))?;
+    let mode = WritingMode::HorizontalTb;
+    for (edge, even_body, even_note) in [(ForeEdge, 31, 0), (Right, 0, 80)] {
+        let page = grid.with_parallel_area(ParallelNoteArea::new(edge, 5, 3)?)?;
+        ensure_eq!(page.dimensions(mode), (95, 20));
+        ensure_eq!(page.position(WritingMode::VerticalRl, 0, 0), None);
+        for (leaf, body, note) in [(1, 0, 80), (2, even_body, even_note), (3, 0, 80)] {
+            let pos = page
+                .position(mode, (leaf - 1) * 2 + 1, 1)
+                .ok_or(FixtureError::Missing("body"))?;
+            ensure_eq!(pos.origin().coordinates(), (body + 40, 12));
+            ensure_eq!(page.parallel_target(pos), Some(at(12)));
+            let row = page
+                .parallel_position(leaf, at(12), block(5))
+                .ok_or(FixtureError::Missing("sidenote"))?;
+            ensure_eq!(row.origin().coordinates(), (note, 12));
+            ensure_eq!((row.page(), row.is_left()), (leaf, leaf == 2));
+            ensure_eq!(page.parallel_target(row), Some(at(12)));
+        }
+    }
+    Ok(())
+}
