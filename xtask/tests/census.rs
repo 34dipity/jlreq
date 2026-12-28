@@ -206,6 +206,39 @@ fn census_pairs_responses_by_request_id_and_preserves_array_order() -> io::Resul
 }
 
 #[test]
+fn every_census_response_ends_with_a_line_feed() {
+    let requests = [
+        envelope("a", "request", "{}"),
+        envelope("b", "request", "{}"),
+    ]
+    .concat();
+    let answers = [
+        envelope("a", "response", "{}"),
+        envelope("b", "response", "{}"),
+    ]
+    .concat();
+    let truncated = answers.trim_end_matches('\n');
+    for (left, right) in [
+        (answers.as_str(), truncated),
+        (truncated, answers.as_str()),
+        (truncated, truncated),
+    ] {
+        let (output, _) = compare(&requests, left, right, "result").expect("unterminated stream");
+        let message = diagnostic(&output).expect("diagnostic");
+        assert_eq!(output.status.code(), Some(1));
+        assert!(message.contains(":2: missing line feed"), "{message}");
+    }
+    let (valid, _) = compare(
+        requests.trim_end_matches('\n'),
+        &answers,
+        &answers,
+        "result",
+    )
+    .expect("complete responses");
+    assert!(valid.status.success());
+}
+
+#[test]
 fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
     let request = envelope("a", "request", "{}");
     let requests = [request.as_str(), &envelope("b", "request", "{}")].concat();

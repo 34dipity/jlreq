@@ -55,12 +55,25 @@ fn records(
     let mut ids = BTreeSet::new();
     let input = File::open(path)
         .map_err(|error| io::Error::new(error.kind(), format!("{path}: {error}")))?;
-    for (index, line) in BufReader::new(input).lines().enumerate() {
-        let line = line?;
-        let number = index
+    let mut reader = BufReader::new(input);
+    let mut number = 0_usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        number = number
             .checked_add(1)
             .ok_or_else(|| invalid(format!("{path}: line number overflow")))?;
         let at = format!("{path}:{number}");
+        if line.ends_with('\n') {
+            line.pop();
+            if line.ends_with('\r') {
+                line.pop();
+            }
+        } else if key == "response" {
+            return Err(invalid(format!("{at}: missing line feed after response")));
+        }
         let value = Json::parse(&line)
             .map_err(|error| invalid(format!("{at}: invalid JSON: {}", error.message())))?;
         let id = value
