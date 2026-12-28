@@ -3389,7 +3389,7 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
 }
 
 #[test]
-fn wire_document_checks_paragraph_suite_metadata_without_copying_the_answer() {
+fn wire_document_checks_mixed_suite_metadata_without_copying_the_answer() {
     let mut replies = Vec::new();
     let suite = include_str!("../suite.ndjson");
     for raw in suite.lines() {
@@ -3400,8 +3400,9 @@ fn wire_document_checks_paragraph_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 233);
-    let output = document_exchange("paragraph-records", suite.as_bytes()).expect("complete suite");
+    assert_eq!(suite.lines().count(), 729);
+    assert_eq!(published::paragraphs().expect("paragraph cases").len(), 233);
+    let output = document_exchange("mixed-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
     assert_eq!(utf8(&output.stdout), utf8(&replies));
