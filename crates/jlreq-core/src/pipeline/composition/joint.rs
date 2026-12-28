@@ -748,19 +748,23 @@ fn phonetic_repair(
     Ok((after_member(input, member)?, space.deficit))
 }
 
+fn mono_with_neighbors(owner: &Range<usize>, start: usize, end: usize) -> Option<Range<usize>> {
+    let before = owner.start.checked_sub(1)?;
+    let past = owner.end.checked_add(1)?;
+    (owner.len() == 1 && start <= before && past <= end).then_some(before..past)
+}
+
 fn mono_after_ideograph(
     input: &LinePreparation<'_>,
     span: &RubySpanGeometry<'_>,
     owner: &Range<usize>,
 ) -> bool {
     let paragraph = input.paragraph;
-    let Some(before) = owner.start.checked_sub(1) else {
+    let Some(neighbors) = mono_with_neighbors(owner, input.context.start, input.context.end) else {
         return false;
     };
-    if owner.len() != 1
-        || before < input.context.start
-        || owner.end >= input.context.end
-        || is_line_tab_sign(paragraph, before)
+    let before = neighbors.start;
+    if is_line_tab_sign(paragraph, before)
         || is_line_tab_sign(paragraph, owner.end)
         || super::class_of_cluster_with_style(paragraph, input.style, before)
             != crate::spec::IDEOGRAPH
@@ -769,7 +773,7 @@ fn mono_after_ideograph(
     }
     let mut mono = false;
     let mut shared = false;
-    paragraph.visit_constructs_overlapping(before, owner.end.saturating_add(1), |ordinal, item| {
+    paragraph.visit_constructs_overlapping(before, neighbors.end, |ordinal, item| {
         shared |= ordinal != span.id.construct().get();
         mono |= item.range() == *span.base_source
             && matches!(item.structure(), ConstructKind::Ruby(ruby) if ruby.kind() == RubyKind::Mono);
@@ -1262,6 +1266,21 @@ mod tests {
     use super::{
         ComposeError, InvariantId, PressureSite, Repair, Vec, WideExtent, join_repairs, vec,
     };
+
+    #[test]
+    fn mono_ruby_requires_both_neighbors_on_the_line() {
+        use super::mono_with_neighbors;
+
+        assert_eq!(mono_with_neighbors(&(2..3), 1, 4), Some(1..4));
+        assert_eq!(mono_with_neighbors(&(2..3), 2, 4), None);
+        assert_eq!(mono_with_neighbors(&(2..3), 1, 3), None);
+        assert_eq!(mono_with_neighbors(&(2..4), 1, 5), None);
+        assert_eq!(mono_with_neighbors(&(0..1), 0, 2), None);
+        assert_eq!(
+            mono_with_neighbors(&((usize::MAX - 1)..usize::MAX), 0, usize::MAX),
+            None
+        );
+    }
 
     const fn request(site: PressureSite, amount: i64) -> Repair {
         Repair {
