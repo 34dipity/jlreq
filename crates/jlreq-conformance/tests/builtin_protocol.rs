@@ -1213,6 +1213,35 @@ fn wire_third_em_preserves_the_last_unit_before_the_next_expansion_stage() {
 }
 
 #[test]
+fn wire_spacing_reduction_cannot_rescue_an_unreachable_tab_stop() {
+    let mut request = json!({
+        "source":"漢A\t字", "size":{"inline":1000, "block":1000}, "frame":"full-em",
+        "clusters":[
+            {"range":[0,3], "advance":1000},
+            {"range":[3,4], "advance":500, "frame":"proportional"},
+            {"range":[4,5], "advance":1000},
+            {"range":[5,8], "advance":1000}
+        ],
+        "line_extent":2750, "alignment":"start", "style":"jlreq-2020",
+        "tab_stops":[{"position":1750, "alignment":"start"}]
+    });
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        request["writing_mode"] = json!(mode);
+        for stop in [1749, 1750] {
+            request["tab_stops"][0]["position"] = json!(stop);
+            let layout = wire_layout("passed-stop", &request).expect("one tab");
+            let lines = layout["lines"].as_array().expect("lines");
+            assert_eq!(lines.len(), 2);
+            assert_eq!(lines[0]["range"], json!([0, 4]));
+            assert_eq!(lines[0]["inline_extent"], 1750);
+            assert_eq!(lines[1]["range"], json!([4, 8]));
+            assert_eq!(lines[1]["inline_extent"], stop + 1000);
+            assert_eq!(layout["diagnostics"], json!([]));
+        }
+    }
+}
+
+#[test]
 fn wire_search_resolves_the_next_stop_after_initial_ruby_moves_the_cursor() {
     for mode in ["horizontal-tb", "vertical-rl"] {
         for (align, width, end, extent, gap) in [
