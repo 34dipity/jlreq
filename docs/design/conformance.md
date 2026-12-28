@@ -836,6 +836,17 @@ Memory use depends on the IDs and the largest individual records.
 Keep both files unchanged during the comparison.
 The first file must support seeking.
 
+Use a separate regular file for the difference report.
+The command rejects a symbolic link at the report path or a report that refers to an input.
+On Unix it compares device and inode numbers, which also identify hard links.
+On other systems it also rejects a separate file with the same bytes as an input.
+
+The comparator writes a temporary file under the report directory.
+It replaces the report only after both engines return exactly one valid envelope for every request ID.
+Matching responses produce an empty report, even on a repeat run.
+If the command fails to read or validate a response, the previous report stays in place.
+Check the command's diagnostic before using the file.
+
 `just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
 `just census-all` records the process ID in `target/census/running` before it builds the probe and the engines.
 A second full census stops before it can change the report or the answers.
