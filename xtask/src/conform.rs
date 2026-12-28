@@ -56,6 +56,7 @@ pub(crate) const CASES_DIR: &str = "crates/jlreq-conform/cases";
 /// The language-independent black-box suite for the unified product.
 pub(crate) const PROTOCOL_CASES_FILE: &str = "crates/jlreq-conformance/suite.ndjson";
 const PROTOCOL_SCHEMA_FILE: &str = "crates/jlreq-conformance/protocol.schema.json";
+const DOCUMENT_SCHEMA: &str = "crates/jlreq-conformance/document.schema.json";
 const PROTOCOL: &str = "jlreq.conformance.paragraph/1";
 const DOCUMENT_PROTOCOL: &str = "jlreq.conformance.document/1";
 const SPECIFICATION: &str = "jlreq-2020-08-11+unicode-17.0.0";
@@ -119,6 +120,7 @@ struct Suite {
     protocol_cases: Option<String>,
     /// The committed JSON Schema for the language-independent protocol.
     protocol_schema: Option<String>,
+    document_schema: Option<String>,
     /// The committed JSON Schema, once it is written.
     schema: Option<String>,
     /// Every address in the rule inventory, once it is generated.
@@ -151,6 +153,7 @@ impl Suite {
             files,
             protocol_cases: read_if_present(&root.join(PROTOCOL_CASES_FILE))?,
             protocol_schema: read_if_present(&root.join(PROTOCOL_SCHEMA_FILE))?,
+            document_schema: read_if_present(&root.join(DOCUMENT_SCHEMA))?,
             schema: read_if_present(&root.join(SCHEMA_FILE))?,
             rules: read_inventory(&root.join(RULES_INVENTORY), "address")?,
             questions: read_questions(&root.join(QUESTIONS_INVENTORY))?,
@@ -193,6 +196,12 @@ impl Suite {
         violations.extend(self.protocol_coverage(&cases));
         violations.extend(check_protocol_schema(
             self.protocol_schema.as_deref(),
+            self.protocol_cases.is_some(),
+        ));
+        violations.extend(check_message_schema(
+            DOCUMENT_SCHEMA,
+            DOCUMENT_PROTOCOL,
+            self.document_schema.as_deref(),
             self.protocol_cases.is_some(),
         ));
         violations.extend(self.deferrals.examine(deferral::Reference {
@@ -411,19 +420,28 @@ impl Suite {
 
 /// Require the shipped protocol schema whenever the protocol suite is present.
 fn check_protocol_schema(input: Option<&str>, required: bool) -> Vec<String> {
+    check_message_schema(PROTOCOL_SCHEMA_FILE, PROTOCOL, input, required)
+}
+
+fn check_message_schema(
+    path: &str,
+    protocol: &str,
+    input: Option<&str>,
+    required: bool,
+) -> Vec<String> {
     let Some(source) = input else {
         return required
-            .then(|| format!("{PROTOCOL_SCHEMA_FILE} is missing beside the protocol suite"))
+            .then(|| format!("{path} is missing beside the protocol suite"))
             .into_iter()
             .collect();
     };
     let schema = match Json::parse(source) {
         Ok(schema) => schema,
-        Err(error) => return vec![format!("{PROTOCOL_SCHEMA_FILE}: {}", error.message())],
+        Err(error) => return vec![format!("{path}: {}", error.message())],
     };
     let required_keys = schema.get("required").and_then(Json::as_array);
     let properties = schema.get("properties");
-    [("protocol", PROTOCOL), ("spec", SPECIFICATION)]
+    [("protocol", protocol), ("spec", SPECIFICATION)]
         .into_iter()
         .filter(|&(key, expected)| {
             let mandatory = required_keys
@@ -434,9 +452,7 @@ fn check_protocol_schema(input: Option<&str>, required: bool) -> Vec<String> {
                 .and_then(Json::as_text);
             !mandatory || value != Some(expected)
         })
-        .map(|(key, expected)| {
-            format!("{PROTOCOL_SCHEMA_FILE} must require `{key}` with value `{expected}`")
-        })
+        .map(|(key, expected)| format!("{path} must require `{key}` with value `{expected}`"))
         .collect()
 }
 
@@ -3704,20 +3720,18 @@ mod tests {
 
     /// A suite with nothing generated behind it and nothing deferred.
     fn bare_suite() -> Suite {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static WORKSPACE: AtomicUsize = AtomicUsize::new(0);
+        let id = WORKSPACE.fetch_add(1, Ordering::Relaxed);
+        let scratch =
+            crate::write::Scratch::empty(&format!("empty-suite-{id}")).expect("empty workspace");
         Suite {
             domains: super::domains::Domains::default(),
             passage_violations: Vec::new(),
-            directory_exists: false,
-            files: Vec::new(),
-            protocol_cases: None,
-            protocol_schema: None,
-            schema: None,
-            rules: None,
-            questions: None,
-            anchors: None,
             units_per_em: Some(720),
             deferrals: Ledger::default(),
             milestones: Milestones::default(),
+            ..Suite::read(scratch.path()).expect("empty suite")
         }
     }
 
@@ -4187,6 +4201,37 @@ mod tests {
                     .iter()
                     .any(|error| error.contains(id) && error.contains("outcome")),
                 "{id} passed despite a wrong observation: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_document_schema_requires_both_document_identifiers() {
+        let name = "crates/jlreq-conformance/document.schema.json";
+        let schema = include_str!("../../crates/jlreq-conformance/document.schema.json");
+        let errors = |source: Option<&str>| {
+            let mut files = vec![(super::PROTOCOL_CASES_FILE, "")];
+            if let Some(input) = source {
+                files.push((name, input));
+            }
+            let scratch = crate::write::Scratch::new("document-schema", &files).expect("schemas");
+            let suite = Suite::read(scratch.path()).expect("suite");
+            suite
+                .examine()
+                .1
+                .into_iter()
+                .filter(|message| message.contains(name))
+                .count()
+        };
+        assert_eq!(errors(Some(schema)), 0);
+        assert_eq!(errors(None), 1);
+        for key in [
+            "jlreq.conformance.document/1",
+            "jlreq-2020-08-11+unicode-17.0.0",
+        ] {
+            assert_eq!(
+                errors(Some(&schema.replace(key, "jlreq.conformance.paragraph/1"))),
+                1
             );
         }
     }
