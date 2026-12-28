@@ -232,58 +232,7 @@ fn center_request(first: &str, mode: &str, measure: u32, terminal: u32) -> Value
 #[test]
 fn wire_center_tab_uses_only_the_effective_prefix_and_keeps_the_strict_stop() {
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for (first, leading, measure, expected, origin) in [
-            (
-                "あ\tいうえ\tお",
-                json!({"alignment":"character","character":"う"}),
-                8999,
-                8999,
-                7999,
-            ),
-            (
-                "あ\tいうえ\tお",
-                json!({"alignment":"character","character":"う"}),
-                9000,
-                8999,
-                7999,
-            ),
-            (
-                "あ\tいうえ\tお",
-                json!({"alignment":"start"}),
-                8999,
-                8999,
-                7999,
-            ),
-            (
-                "あ\tい\tお",
-                json!({"alignment":"character","character":"い"}),
-                8999,
-                8500,
-                7500,
-            ),
-            ("あ\tいう\tお", json!({"alignment":"end"}), 8999, 8500, 7500),
-            (
-                "あ\tいうえ\tお",
-                json!({"alignment":"center"}),
-                8999,
-                8500,
-                7500,
-            ),
-            (
-                "あ\tいうえ\tお",
-                json!({"alignment":"end"}),
-                8999,
-                8999,
-                7999,
-            ),
-            (
-                "あ\tいうえかきく\tお",
-                json!({"alignment":"center"}),
-                8999,
-                8999,
-                7999,
-            ),
-        ] {
+        for (first, leading, measure, expected, origin) in center_tabs::prefix_cases() {
             let mut request = center_request(first, mode, measure, 1000);
             request["tab_stops"][0] = leading;
             request["tab_stops"][0]["position"] = json!(4000);
