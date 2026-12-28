@@ -12,6 +12,9 @@ use std::path::Path;
 use super::{Json, PROTOCOL, SPECIFICATION, difference};
 use crate::{Gate, write};
 
+mod engines;
+use engines::parse as engines;
+
 pub(crate) const GATE: Gate = Gate {
     name: "census",
     purpose: "both engines returned the same answer exactly once per request ID",
@@ -186,6 +189,40 @@ mod tests {
         let details = std::fs::read_to_string(diff)?;
         assert_eq!(details.matches("$.response.advances[0]").count(), 2);
         assert!(!details.contains("\"id\":\"b\""));
+        Ok(())
+    }
+
+    #[test]
+    fn keep_manifest_order_and_reject_duplicate_executables() -> io::Result<()> {
+        let work = write::Scratch::new(
+            "engines",
+            &[("a", "1"), ("b", "2"), ("c", "3"), ("copy", "1")],
+        )?;
+        let engine =
+            |label: &str, file: &str| format!("{label}={}", work.path().join(file).display());
+        let inputs = [engine("One", "a"), engine("Two", "b"), engine("Three", "c")];
+        let engines = super::engines(&inputs)?;
+        assert_eq!(
+            engines.first().map(|(_, executable)| *executable),
+            work.path().join("a").to_str()
+        );
+        let labels: Vec<_> = engines.iter().map(|(label, _)| *label).collect();
+        assert_eq!(labels, ["One", "Two", "Three"]);
+        for other in [
+            engine("ONE", "b"),
+            engine("Two", "a"),
+            engine("Two", "copy"),
+            engine("../bad", "b"),
+            "Bad=".to_owned(),
+        ] {
+            let input = [engine("One", "a"), other];
+            assert!(
+                matches!(super::engines(&input), Err(error) if error.kind() == io::ErrorKind::InvalidData)
+            );
+        }
+        assert!(
+            matches!(super::engines(&[engine("One","a")]), Err(error) if error.kind() == io::ErrorKind::InvalidData)
+        );
         Ok(())
     }
 }
