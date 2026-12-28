@@ -31,8 +31,8 @@ use super::composition::{
 use super::cost::{WIDOW_SHORTFALL_CHARGE, repeated_charge};
 use super::distribution::{RemainderRule, proportional_distribution};
 use super::ruby::{
-    BaseDistributionOnLine, GroupRubyBasePlan, RubyBodyContext, RubyBodyInterval, RubyOverhang,
-    RubySide, base_distribution_plan_on_line, class_of_cluster_with_style, is_western_word_space,
+    BaseDistributionOnLine, GroupRubyBasePlan, RubyBodyInterval, RubyOverhang, RubySide,
+    base_distribution_plan_on_line, class_of_cluster_with_style, is_western_word_space,
     phonetic_jukugo_plan, ruby_annotation_metrics, ruby_base_width, ruby_body_context,
     ruby_line_leading_separation, ruby_neighbor_overhang_allowance, ruby_span_overhang,
     short_jukugo_readings, uses_actual_phonetic_placement, visit_ruby_spans_overlapping,
@@ -42,6 +42,9 @@ use super::special::single_cluster_character;
 
 #[cfg(kani)]
 mod kani_laws;
+mod ruby_bounds;
+
+use ruby_bounds::{body_interval, bounds_for_ruby_view};
 
 #[cfg(test)]
 #[cfg(jlreq_lean_vectors)]
@@ -92,6 +95,17 @@ mod actual_trace_tests {
                 spans: Vec::from(spans),
                 events: Vec::new(),
             }],
+        }
+    }
+
+    #[test]
+    fn ruby_intervals_preserve_wide_positions_and_empty_bodies() {
+        let high = i64::from(i32::MAX);
+        for (start, size, end) in [(-6, 0_i32, -6), (-6, 4_i32, -2), (high, 2_i32, high + 2)] {
+            let position = super::WideOffset::from_wide(start);
+            let body = super::body_interval(position, InlineExtent::from_units(size));
+            assert_eq!(body.start, position);
+            assert_eq!(body.end, super::WideOffset::from_wide(end));
         }
     }
 
@@ -2883,13 +2897,8 @@ fn materialize_ruby_span(
         .enumerate()
     {
         let planned = plan_ruby_cluster(input, &plan.key, cluster, inline);
-        inline = planned
-            .exact_inline
-            .advanced_by(WideExtent::from_extent(planned.attachment.advance));
-        let interval = RubyBodyInterval {
-            start: planned.exact_inline,
-            end: inline,
-        };
+        let interval = body_interval(planned.exact_inline, planned.attachment.advance);
+        inline = interval.end;
         plan.reading_hull = Some(
             plan.reading_hull
                 .map_or(interval, |previous| previous.include(interval)),
@@ -2984,49 +2993,6 @@ pub(super) fn bounds_for_range(
         end = end.max(placement_inline_end(placement, placement_start));
     }
     Some((start, end))
-}
-
-/// The exact inline extent of a ruby's base characters on the line, measured as [`bounds_for_range`] measures a base but to the end of each character's body.
-fn bounds_for_ruby_view(
-    context: &RubySpanContext<'_>,
-    line: &RubyLineView<'_>,
-    range: &Range<usize>,
-) -> Result<Option<RubyBodyInterval>, crate::ComposeError> {
-    let paragraph = context.paragraph;
-    let mut matching = line
-        .clusters
-        .iter()
-        .zip(line.exact_inline.iter().copied())
-        .filter(|(placement, _)| ranges_overlap(&placement.range, range));
-    let Some((first, mut start)) = matching.next() else {
-        return Ok(None);
-    };
-    let body = ruby_body_context(
-        paragraph,
-        context.style,
-        cluster_index_at_or_after(paragraph, range.start)
-            ..cluster_index_at_or_after(paragraph, range.end),
-        context.line.start..context.line.end,
-    )?;
-    let mut end = ruby_base_inline_end(&body, first, start)?;
-    for (placement, placement_start) in matching {
-        start = start.min(placement_start);
-        end = end.max(ruby_base_inline_end(&body, placement, placement_start)?);
-    }
-    Ok(Some(RubyBodyInterval { start, end }))
-}
-
-/// Where the body of a ruby's base character that starts at the exact inline position `start` ends.
-fn ruby_base_inline_end(
-    context: &RubyBodyContext<'_>,
-    placement: &ClusterPlacement,
-    start: WideOffset<Inline>,
-) -> Result<WideOffset<Inline>, crate::ComposeError> {
-    let advance = match placement.origin {
-        PlacementOrigin::Cluster(ordinal) => WideExtent::from_extent(context.body(ordinal)?),
-        PlacementOrigin::Construct(_) => WideExtent::from_extent(placement.advance),
-    };
-    Ok(start.advanced_by(advance))
 }
 
 /// Where a placement that starts at the exact inline position `start` ends along the line: past its advance, or past its block size for a tate-chu-yoko member, which stands across the line.
