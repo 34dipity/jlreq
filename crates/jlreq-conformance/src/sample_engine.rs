@@ -910,7 +910,7 @@ mod tests {
             .expect("request fields");
             checked = checked.checked_add(count).expect("field count");
         }
-        assert_eq!(checked, 9_948);
+        assert_eq!(checked, 10_916);
     }
 
     #[test]

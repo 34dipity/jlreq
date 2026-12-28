@@ -57,6 +57,21 @@ When the run ends with a line tab, its reserved space precedes the outside targe
 The tab distance and this reservation are computed together.
 If the declared length passes the stop, the alignment gap clamps to zero and the reserved length determines where the outside text can begin.
 
+## Published cases
+
+Run `jlreq-conformance run ENGINE` with the path to the engine executable in place of `ENGINE`.
+The [suite](../../crates/jlreq-conformance/suite.ndjson) records the input and expected response for each case.
+The [rule assignments](../design/rule-cases.tsv) use the same identifiers to link the input and required observations to §§3.6.2, 3.6.3, and 3.7.3.
+
+In `3.7.3/tabbed-jidori-keeps-the-reachable-start-stop`, the run `a\tb` occupies six cells of 1,000 units each.
+The tab starts at 1,000 and advances 2,000 units to the stop at 3,000.
+The letter `b` has a natural advance of 1,000 units.
+The last cluster includes the remaining 2,000 units of reserved space, so it advances 3,000 units and the line ends at 6,000.
+
+Compare `3.7.3/tabbed-jidori-cursor-at-first-stop` with `3.7.3/tabbed-jidori-cursor-before-first-stop`.
+The adjusted cursor reaches 4,000 in both cases.
+A stop at 4,000 sends the tab to 12,000, while a stop at 4,001 leaves a gap of one unit.
+
 ## Why
 
 A shaped tab advance cannot predict the distance to an absolute stop.

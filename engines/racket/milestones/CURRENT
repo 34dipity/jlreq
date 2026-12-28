@@ -4,4 +4,4 @@
 #
 # `just local-check` runs `just racket-gate` through the milestone named below.
 # Advance the number when the engine passes every case through that milestone.
-9
+10

@@ -9,7 +9,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - Applies to: the jidori round in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), and the same round in [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml) and [`engines/racket/structure.rkt`](../../engines/racket/structure.rkt)
 - Standing: `Unstated`
 - JLReq: §3.7.3, §B.1, §C.3, §3.8.3
-- Observed by: `just census tabs` (31,211 requests) and `just census constructs` (20,102 requests), the jidori variants; no built-in case reaches a jidori with no open boundary
+
+`just census tabs` and `just census constructs` cover jidori runs across character class pairs.
 
 ## The silence
 
@@ -71,7 +72,8 @@ Setting the block at the head puts the space where the line's own reading order 
 Centering it would invent a second rule about a quantity §3.7.3 states nothing about, and setting it at the end would move the run's first character away from a position the caller specified.
 This is the weakest of the three readings and the one most clearly a choice among defensible answers.
 
-**Only a census reaches it.** No built-in case sets a jidori whose every boundary is prohibited — it takes a run of Western characters, or of grouped numerals, in cells wider than the run.
+The [published tab cases](jidori-tab-reservation.md#published-cases) include a run with no eligible boundary because both boundaries adjoin the tab.
+A run of Western characters or grouped numerals can also have no eligible boundary under the line break rules.
 The `constructs` and `tabs` censuses set a jidori across every class pair the matrices carry, at cells the run under-fills and over-fills, which is where the three readings above become three different lines.
 
 ## What would change it

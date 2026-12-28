@@ -1797,7 +1797,7 @@ fn wire_document_wraps_each_paragraph_as_one_block_including_refusals() {
             &migrated_response(&case["expected"]),
         ));
     }
-    assert_eq!(expected.len(), 209);
+    assert_eq!(expected.len(), 233);
     let output =
         document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
@@ -3400,7 +3400,7 @@ fn wire_document_checks_paragraph_suite_metadata_without_copying_the_answer() {
         });
         replies.extend_from_slice(format!("{answer}\n").as_bytes());
     }
-    assert_eq!(suite.lines().count(), 209);
+    assert_eq!(suite.lines().count(), 233);
     let output = document_exchange("paragraph-records", suite.as_bytes()).expect("complete suite");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stderr, Vec::<u8>::new());
