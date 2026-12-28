@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{
-    DocumentBuilder, FixtureError, FontSize, LayoutOptions, WritingMode, check_printed_pair,
-    ensure, ensure_eq, fonts, layout_options, page_format,
+    DocumentBuilder, Exact, FixtureError, FontSize, LayoutOptions, WritingMode, ensure, ensure_eq,
+    fonts, layout_options, page_format,
 };
 
 #[test]
@@ -43,5 +43,43 @@ fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(
     ensure!(
         matches!(jlreq::layout_document(&doc,&fonts,continuous),Err(e) if e.code()=="document.requires-pages")
     );
+    Ok(())
+}
+
+fn check_printed_pair(
+    page: &jlreq::Page,
+    (head, number): (&str, &str),
+    (x, top, bottom): (i32, i32, i32),
+) -> Result<(), FixtureError> {
+    let title = page
+        .running_head()
+        .ok_or_else(|| FixtureError::Mismatch("running head".into()))?;
+    let folio = page
+        .page_number()
+        .ok_or_else(|| FixtureError::Mismatch("page number".into()))?;
+    ensure_eq!(title.text(), head);
+    ensure_eq!(title.line().writing_mode(), WritingMode::HorizontalTb);
+    ensure_eq!(title.line().bounds().exact(), (x, top, 512, 512));
+    ensure_eq!(title.line().range(), 0..3);
+    ensure_eq!(title.line().glyphs().len(), 1);
+    ensure_eq!(folio.text(), number);
+    ensure_eq!(folio.line().range(), 0..1);
+    ensure_eq!(folio.line().bounds().y_26_6(), bottom);
+    ensure_eq!(folio.line().glyphs().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn printed_labels_reject_zero_and_repeated_page_exceptions() -> Result<(), FixtureError> {
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?);
+    for pages in [&[0_usize][..], &[2, 1, 2][..]] {
+        for result in [
+            labels.clone().omit_running_heads_on(pages),
+            labels.clone().omit_page_numbers_on(pages),
+            labels.clone().with_bottom_center_numbers_on(pages),
+        ] {
+            ensure!(matches!(result,Err(e) if e.code()=="document.invalid-page-labels"));
+        }
+    }
     Ok(())
 }
