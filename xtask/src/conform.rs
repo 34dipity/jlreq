@@ -30,6 +30,7 @@ use crate::shared::{self, Gate};
 mod kani_laws;
 
 pub(crate) mod census;
+mod documents;
 mod domains;
 mod exhaustive;
 mod obligations;
@@ -118,6 +119,7 @@ struct Suite {
     files: Vec<(String, String)>,
     /// The published NDJSON suite, when present.
     protocol_cases: Option<String>,
+    limits: Option<String>,
     /// The committed JSON Schema for the language-independent protocol.
     protocol_schema: Option<String>,
     document_schema: Option<String>,
@@ -152,6 +154,7 @@ impl Suite {
             directory_exists: fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()),
             files,
             protocol_cases: read_if_present(&root.join(PROTOCOL_CASES_FILE))?,
+            limits: read_if_present(&root.join(documents::LIMITS))?,
             protocol_schema: read_if_present(&root.join(PROTOCOL_SCHEMA_FILE))?,
             document_schema: read_if_present(&root.join(DOCUMENT_SCHEMA))?,
             schema: read_if_present(&root.join(SCHEMA_FILE))?,
@@ -182,14 +185,23 @@ impl Suite {
             violations.extend(found);
             cases.extend(read);
         }
+        let mut documents = Vec::new();
         if let Some(source) = &self.protocol_cases {
             let (found, read) = examine_protocol_suite(PROTOCOL_CASES_FILE, source);
             violations.extend(found);
-            cases.extend(obligations::assigned(read, &mut violations));
+            let (layouts, paragraphs) = read.into_iter().partition(Case::is_document);
+            documents = layouts;
+            cases.extend(obligations::assigned(paragraphs, &mut violations));
         } else {
             violations.push(format!("missing published suite {PROTOCOL_CASES_FILE}"));
         }
-        violations.extend(unique_ids(&cases));
+        let (problems, limits) = examine_protocol_suite(
+            documents::LIMITS,
+            self.limits.as_deref().unwrap_or_default(),
+        );
+        violations.extend(problems);
+        violations.extend(unique_ids(cases.iter().chain(&documents).chain(&limits)));
+        documents::check(&documents, &limits, self.anchors.as_ref(), &mut violations);
         violations.extend(self.domains.check(self, &cases));
         violations.extend(frame_pairs(&cases));
         violations.extend(self.coverage(&cases));
@@ -210,7 +222,13 @@ impl Suite {
             milestones: &self.milestones,
         }));
         violations.extend(check_schema(self.schema.as_deref(), !self.files.is_empty()));
-        (self.census(&cases), violations)
+        let mut census = self.census(&cases);
+        census.push(format!(
+            "{} document case(s) and {} limit case(s)",
+            documents.len(),
+            limits.len()
+        ));
+        (census, violations)
     }
 
     /// Every rule the suite covers today: the addresses the cases name, and the addresses the `covers` families credit.
@@ -732,6 +750,10 @@ struct Case {
 }
 
 impl Case {
+    fn is_document(&self) -> bool {
+        self.body.get("protocol").and_then(Json::as_text) == Some(DOCUMENT_PROTOCOL)
+    }
+
     fn credited(&self) -> Vec<&str> {
         if self.body.get("protocol").is_some() {
             return probes::credited(self);
@@ -2655,7 +2677,7 @@ fn pattern_names(pattern: &RuleAddress, address: &RuleAddress) -> bool {
 }
 
 /// Every case id is unique across the suite.
-fn unique_ids(cases: &[Case]) -> Vec<String> {
+fn unique_ids<'a>(cases: impl IntoIterator<Item = &'a Case>) -> Vec<String> {
     let mut seen: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for case in cases {
         seen.entry(&case.id).or_default().push(&case.file);
@@ -4237,6 +4259,49 @@ mod tests {
     }
 
     #[test]
+    fn document_sections_and_limit_cases_stay_out_of_rule_coverage() {
+        let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
+        let name = "crates/jlreq-conformance/document-limits.ndjson";
+        let scratch = crate::write::Scratch::new(
+            "document-sections",
+            &[(super::PROTOCOL_CASES_FILE, document), (name, document)],
+        )
+        .expect("mixed suite");
+        let mut suite = Suite::read(scratch.path()).expect("suite");
+        suite.anchors = Some(["2.2.4".to_owned()].into());
+        let (census, found) = suite.examine();
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("is used 2 times") && line.contains(name))
+        );
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains("reserved for document limits"))
+        );
+        assert!(census.iter().any(|line| line.contains("1 document case(s)") && line.contains("1 limit case(s)")));
+        assert!(
+            census
+                .iter()
+                .any(|line| line.contains("0 case(s) naming 0 distinct rule"))
+        );
+        assert!(
+            !found
+                .iter()
+                .any(|line| line.contains("unknown document section"))
+        );
+        suite.anchors = Some(["2.2.5".to_owned()].into());
+        assert!(
+            suite
+                .examine()
+                .1
+                .iter()
+                .any(|line| line.contains("unknown document section 2.2.4"))
+        );
+    }
+
+    #[test]
     fn paragraph_messages_must_include_both_identifiers() {
         let schema = r#"{
             "properties": {
@@ -5444,7 +5509,7 @@ mod tests {
         let suite = Suite::read(&root).expect("the suite and its inventories are readable");
         let (census, violations) = suite.examine();
         assert!(violations.is_empty(), "{violations:#?}");
-        assert_eq!(census.len(), 10, "{census:#?}");
+        assert_eq!(census.len(), 11, "{census:#?}");
         assert!(
             census
                 .iter()
