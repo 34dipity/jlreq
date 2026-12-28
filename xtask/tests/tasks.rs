@@ -751,16 +751,16 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ("test-engine-racket", "raco test engines/racket/tests"),
     ("_engine-milestone", r#"test -s "$directory/ids.txt""#),
     (
-        "census-all",
+        "_build-census",
         "cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt",
     ),
     (
-        "census-all",
+        "_build-census",
         r#"while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt"#,
     ),
     (
         "census-all",
-        "cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --engines {{ census_dir }}/engines.txt",
+        "cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --build",
     ),
     (
         "haskell-proof",
@@ -864,13 +864,21 @@ fn build_every_selected_engine_before_comparing_answers() {
     let source = read("Justfile").expect("Justfile");
     let recipes = recipes(&source);
     let census = recipes.get("census-all").expect("full census");
-    let steps = REQUIRED_COMMANDS
-        .iter()
-        .filter(|(name, _)| *name == "census-all")
-        .map(|(_, command)| (*command).to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(steps.len(), 3);
-    assert!(census.body.ends_with(&steps));
+    let build = recipes.get("_build-census").expect("census preparation");
+    let commands = |recipe: &str| {
+        REQUIRED_COMMANDS
+            .iter()
+            .filter(|(name, _)| *name == recipe)
+            .map(|(_, command)| (*command).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let steps = commands("_build-census");
+    assert_eq!(steps.len(), 2);
+    assert!(build.body.ends_with(&steps));
+    assert!(build.dependencies.iter().any(|name| name == "ocaml-build"));
+    assert_eq!(census.dependencies, ["_target-dir"]);
+    assert_eq!(commands("census-all").len(), 1);
+    assert_eq!(census.body, commands("census-all"));
 }
 
 #[test]

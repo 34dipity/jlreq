@@ -926,11 +926,8 @@ _build-census: ocaml-build _target-dir
     while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt
 
 # Count differing requests for each pair of complete engines and record the Git revision.
-census-all: ocaml-build _target-dir
-    mkdir -p {{ census_dir }}
-    cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt
-    while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt
-    cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --engines {{ census_dir }}/engines.txt
+census-all: _target-dir
+    cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --build
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
 design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments panics lints
