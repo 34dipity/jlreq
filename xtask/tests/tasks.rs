@@ -806,7 +806,7 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
     let documents = recipes
         .get("conform-documents")
         .ok_or_else(|| "missing document checks".to_owned())?;
-    assert_eq!(
+    ensure_eq!(
         documents
             .body
             .iter()

@@ -38,15 +38,21 @@ fn paragraph_checks_skip_documents_and_reject_unknown_protocols() -> Result<(), 
         .ok_or("no paragraph")?;
     let document = r#"{"protocol":"jlreq.conformance.document/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"2.2.4/empty-continuous-flow-has-no-page-grid","rules":["2.2.4"],"request":{"blocks":[],"line_extent":40,"writing_mode":"horizontal-tb"},"expected":{"diagnostics":[],"grid":null,"lines":[],"spreads":[]}}"#;
     let expected = published::paragraphs_in(paragraph)?;
-    assert_eq!(expected.len(), 1);
+    check!(expected.len() == 1, "select one paragraph");
     for mixed in [
         format!("{document}\n{paragraph}"),
         format!("{paragraph}\n{document}"),
     ] {
-        assert_eq!(published::paragraphs_in(&mixed)?, expected);
+        check!(
+            published::paragraphs_in(&mixed)? == expected,
+            "unexpected paragraph selection"
+        );
     }
     let unknown = document.replace("document/1", "document/10");
-    assert!(published::paragraphs_in(&unknown).is_err());
+    check!(
+        published::paragraphs_in(&unknown).is_err(),
+        "accepted an unknown protocol"
+    );
     Ok(())
 }
 

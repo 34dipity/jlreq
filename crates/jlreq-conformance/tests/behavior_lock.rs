@@ -82,17 +82,25 @@ fn record_documents(
     let mut replies = output.lines();
     for row in suite.lines().filter(|line| !line.trim().is_empty()) {
         let case = common::parse_json(row)?;
-        let id = case["id"].as_str().ok_or("missing case ID")?;
+        let id = case
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("missing case ID")?;
         let line = replies
             .next()
             .ok_or_else(|| format!("missing reply for {id}"))?;
         let reply = common::parse_json(line)?;
         for key in ["protocol", "spec", "id"] {
-            check!(reply[key] == case[key], "{id}: wrong {key}");
-        }
-        if case["protocol"] == "jlreq.conformance.document/1" {
             check!(
-                reply["response"] == case["expected"],
+                case.get(key)
+                    .is_some_and(|value| reply.get(key) == Some(value)),
+                "{id}: wrong {key}"
+            );
+        }
+        if case.get("protocol").and_then(Value::as_str) == Some("jlreq.conformance.document/1") {
+            check!(
+                case.get("expected")
+                    .is_some_and(|value| reply.get("response") == Some(value)),
                 "{id}: unexpected document response"
             );
             let mut record = Record::new();
@@ -118,7 +126,7 @@ fn documents(file: &str, digests: &mut BTreeMap<String, String>) -> Result<(), B
     check!(
         output.status.success() && output.stderr.is_empty(),
         "{file}: {}",
-        String::from_utf8_lossy(&output.stderr)
+        std::str::from_utf8(&output.stderr)?
     );
     record_documents(
         &std::fs::read_to_string(path)?,
@@ -144,6 +152,7 @@ fn document_digests_require_one_matching_answer_per_case() -> Result<(), Box<dyn
         answer.replace("2.2.4", "2.2.5"),
         answer.replace("document/1", "paragraph/1"),
         answer.replace("17.0.0", "18.0.0"),
+        answer.replace(r#""id":"#, r#""identifier":"#),
         answer.replace("null", "{}"),
     ] {
         check!(
