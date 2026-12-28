@@ -826,18 +826,30 @@ The comparator matches answers by request ID and ignores JSON object key order.
 It preserves array order and compares the entire response, including refusals.
 A difference, duplicate, missing or unexpected ID, malformed record, or file error fails the command.
 For each difference, `target/census/<kind>.haskell.diff` identifies the request and the first field that differs.
+The last request can omit the line feed.
+Every response must end with a line feed.
+A comparison for one engine keeps its requests and answers in `target/census/selected/<engine>/`.
 
 `just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
+`just census-all` records the process ID in `target/census/running` before it builds the probe and the engines.
+A second full census stops before it can change the report or the answers.
+If an interruption leaves the marker behind, check that the recorded process has stopped before you clear the marker.
+
 The build and the comparison read the same list of engines from `target/census/engines.txt`.
 The command rejects identical executables and compares labels without regard to case.
 For each pair of engines and each kind, `xtask census-all` counts each request ID once when any field differs.
 The file `target/census/<kind>.<first>-<second>.diff` gives the first difference and both responses for each such ID.
 
 The command prints the Git revision and writes it with the counts to `target/census/conformance-run.md`.
+The command checks the revision before the build, after the build, and after the comparisons.
 A `-dirty` suffix marks a checkout with local changes.
+When you supply executables directly to `xtask census-all`, the revision identifies only the checkout where you ran the comparison.
+Use a clean checkout and `just census-all` to refresh the published figures.
 A difference fails the check after the report lists all pairs and totals.
 An invalid stream or a failed engine stops the run without reporting agreement.
 
+After collection, the command reads the published figures and compares them with the measurements.
+The script `engines/census-all.sh` forwards its arguments to `xtask census-all` and returns status 1 for invalid input or different answers.
 The [committed summary](../generated/conformance-summary.md) omits the revision so unrelated commits leave the figures unchanged.
 Replace it with `target/census/conformance-summary.md` only after all six pairs agree on the same revision and the only failure reports a stale summary.
 Run `just census-all` again to verify the updated summary.
