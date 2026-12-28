@@ -3,7 +3,7 @@
 
 use super::{
     FixtureError, FlowLine, GridOfCells, InlineExtent, InputErrorCode, PageGrid, PagePoint,
-    WritingMode, block, blocks, ensure, ensure_eq, refused,
+    WritingMode, block, blocks, ensure, ensure_eq, parallel_line, refused,
 };
 
 #[test]
@@ -269,5 +269,30 @@ fn parallel_notes_reject_impossible_sizes_without_limiting_short_measures()
             InputErrorCode::InvalidSize
         );
     }
+    Ok(())
+}
+
+#[test]
+fn parallel_notes_can_move_to_the_preceding_leaf_of_a_vertical_spread() -> Result<(), FixtureError>
+{
+    let at = jlreq_core::BlockOffset::from_units;
+    let grid = PageGrid::of_cells(2, 5, 5, 1)?;
+    let notes = [
+        parallel_line(3, Some(7), 6, 3)?,
+        parallel_line(3, Some(9), 5, 1)?,
+    ];
+    ensure_eq!(grid.place_parallel_notes(&notes)?, [(3, at(0)), (4, at(0))]);
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&notes)?,
+        [(2, at(4)), (3, at(5))]
+    );
+    let on_leaf = [
+        parallel_line(2, Some(7), 5, 0)?,
+        parallel_line(3, Some(4), 3, 1)?,
+    ];
+    ensure_eq!(
+        grid.place_vertical_parallel_notes_by_spread(&on_leaf)?,
+        [(2, at(5)), (3, at(4))]
+    );
     Ok(())
 }
