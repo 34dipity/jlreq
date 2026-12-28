@@ -12,6 +12,7 @@ use std::{
     process::{Command, Output},
 };
 
+mod child_process;
 mod common;
 mod fixture_process;
 mod measurements;
@@ -1779,22 +1780,21 @@ fn migrated_response(body: &Value) -> Value {
 fn wire_document_wraps_each_paragraph_as_one_block_including_refusals() {
     let mut input = String::new();
     let mut expected = Vec::new();
-    for row in include_str!("../suite.ndjson").lines() {
-        let case = parse_json(row).expect("published case");
-        let id = case["id"].as_str().expect("case identifier");
-        let mut text = case["request"].as_object().expect("measured text").clone();
+    for (id, paragraph, answer) in published::paragraphs().expect("paragraph cases") {
+        let id = format!("paragraph/{id}");
+        let mut text = paragraph.as_object().expect("measured text").clone();
         let extent = text.remove("line_extent").expect("measure");
         let mode = text
             .remove("writing_mode")
             .unwrap_or_else(|| json!("horizontal-tb"));
         let block = measured_block("p", &Value::Object(text));
         let request = json!({"writing_mode":mode,"line_extent":extent,"blocks":[block]});
-        input.push_str(&document_message(id, "request", &request).to_string());
+        input.push_str(&document_message(&id, "request", &request).to_string());
         input.push('\n');
         expected.push(document_message(
-            id,
+            &id,
             "response",
-            &migrated_response(&case["expected"]),
+            &migrated_response(&answer),
         ));
     }
     assert_eq!(expected.len(), 233);
