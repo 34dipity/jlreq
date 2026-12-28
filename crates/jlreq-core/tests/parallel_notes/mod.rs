@@ -193,3 +193,42 @@ fn parallel_notes_move_headings_tables_and_pictures_with_the_body() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn parallel_notes_keep_their_own_cell_measure_and_gaps() -> Result<(), FixtureError> {
+    use jlreq_core::{ParallelNoteArea, ParallelNoteEdge};
+
+    let inline = InlineExtent::from_units;
+    let head = ParallelNoteArea::new(ParallelNoteEdge::Head, 7, 15)?;
+    ensure_eq!(head.edge(), ParallelNoteEdge::Head);
+    ensure_eq!(head.writing_mode(), WritingMode::VerticalRl);
+    ensure_eq!(head.cell(), 7);
+    ensure_eq!(head.line_extent(), inline(105));
+    ensure_eq!(head.line_gap(), block(4));
+    ensure_eq!(head.note_gap(), block(4));
+    ensure_eq!(head.reservation(9), Some(inline(123)));
+    ensure!(!head.uses_spread());
+    ensure!(head.by_spread()?.uses_spread());
+    let narrow = head.with_line_gap(block(2))?;
+    ensure_eq!(narrow.line_gap(), block(2));
+    ensure_eq!(narrow.note_gap(), block(4));
+    let compact = narrow.with_clearance(inline(3))?.with_note_gap(block(2))?;
+    ensure_eq!(compact.reservation(9), Some(inline(108)));
+    ensure_eq!(compact.line_gap(), block(2));
+    ensure_eq!(compact.note_gap(), block(2));
+    let wider = compact.with_note_gap(block(5))?;
+    ensure_eq!(wider.line_gap(), block(2));
+    ensure_eq!(wider.note_gap(), block(5));
+    let spaced = wider.with_line_gap(block(1))?;
+    ensure_eq!(spaced.line_gap(), block(1));
+    ensure_eq!(spaced.note_gap(), block(5));
+    let foot = ParallelNoteArea::new(ParallelNoteEdge::Foot, 8, 25)?;
+    ensure_eq!(foot.line_gap(), block(4));
+    ensure!(foot.by_spread()?.uses_spread());
+    for edge in [ParallelNoteEdge::Right, ParallelNoteEdge::ForeEdge] {
+        let side = ParallelNoteArea::new(edge, 6, 20)?;
+        ensure_eq!(side.writing_mode(), WritingMode::HorizontalTb);
+        ensure!(side.by_spread().is_err());
+    }
+    Ok(())
+}
