@@ -183,15 +183,22 @@ fn stale(committed: &str, rendered: &str) -> Vec<String> {
 /// Every engine the tree holds, with its milestones, and everything that kept one from being read.
 type Discovered = (Vec<Manifest>, BTreeMap<String, Milestones>, Vec<String>);
 
-/// Read every manifest and every engine's milestone files.
+/// Read the manifests and shared lists, then select each engine's supported cases.
 fn read_engines(
     tracked: &[String],
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Discovered> {
     let (manifests, mut problems) = discover(tracked, &mut read)?;
     let mut partitions = BTreeMap::new();
+    let lists = match milestone_lists(tracked, &mut read)? {
+        Ok(lists) => lists,
+        Err(problem) => {
+            problems.push(problem.to_string());
+            return Ok((manifests, partitions, problems));
+        },
+    };
     for manifest in &manifests {
-        match milestones(tracked, &manifest.name, &mut read)? {
+        match lists.select(&manifest.name, &mut read)? {
             Ok(found) => {
                 partitions.insert(manifest.name.clone(), found);
             },
@@ -714,57 +721,94 @@ impl Milestones {
     }
 }
 
-/// How many cases one milestone file lists.
-pub(crate) fn ids_count(source: &str) -> usize {
+pub(crate) fn milestone_entries(source: &str) -> impl Iterator<Item = &str> {
     source
         .lines()
-        .filter(|line| !line.split('#').next().unwrap_or_default().trim().is_empty())
-        .count()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty())
+}
+
+/// How many cases one milestone file lists.
+pub(crate) fn ids_count(source: &str) -> usize {
+    milestone_entries(source).count()
 }
 
 /// The milestone a `CURRENT` file claims.
 fn current_milestone(source: &str) -> Option<usize> {
-    source
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim())
-        .find(|line| !line.is_empty())
-        .and_then(|line| match line.parse() {
-            Ok(milestone) => Some(milestone),
-            Err(_) => None,
-        })
+    let mut entries = milestone_entries(source);
+    let number = entries.next()?;
+    if entries.next().is_some() {
+        return None;
+    }
+    match number.parse() {
+        Ok(milestone) => Some(milestone),
+        Err(_) => None,
+    }
 }
 
-/// Read one engine's milestone partition.
-///
-/// The files are found rather than counted up to a constant, so that a tenth milestone is a tenth row every table has to carry.
-/// `read` reads one tracked file: the checkout's in a gate, a fixture's in a test.
-pub(crate) fn milestones(
+/// The contents of the numbered milestone files in order.
+pub(crate) struct MilestoneLists {
+    pub(crate) sources: Vec<String>,
+}
+
+impl MilestoneLists {
+    pub(crate) fn select(
+        &self,
+        engine: &str,
+        mut read: impl FnMut(&str) -> io::Result<String>,
+    ) -> io::Result<Result<Milestones, EngineError>> {
+        let path = format!("engines/{engine}/milestones/CURRENT");
+        let Some(current) = current_milestone(&read(&path)?) else {
+            return Ok(Err(format!("{path} names no milestone").into()));
+        };
+        let counts = self
+            .sources
+            .iter()
+            .map(|source| u64::try_from(ids_count(source)).map_err(io::Error::other))
+            .collect::<io::Result<_>>()?;
+        Ok(Ok(Milestones { counts, current }))
+    }
+}
+
+pub(crate) const MILESTONES: &str = "crates/jlreq-conformance/milestones";
+
+fn milestone_number(name: &str) -> Option<usize> {
+    let digits = name.strip_prefix('M')?.strip_suffix(".ids")?;
+    let Ok(number) = digits.parse::<usize>() else {
+        return None;
+    };
+    (number > 0 && number.to_string() == digits).then_some(number)
+}
+
+pub(crate) fn milestone_lists(
     tracked: &[String],
-    engine: &str,
     mut read: impl FnMut(&str) -> io::Result<String>,
-) -> io::Result<Result<Milestones, EngineError>> {
-    let directory = format!("engines/{engine}/milestones/");
+) -> io::Result<Result<MilestoneLists, EngineError>> {
+    let directory = format!("{MILESTONES}/");
     let mut numbered: BTreeMap<usize, String> = BTreeMap::new();
-    for path in tracked {
+    for path in tracked.iter().filter(|path| {
+        Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("ids"))
+    }) {
+        if path.starts_with("engines/") && path.contains("/milestones/") {
+            return Ok(Err(format!("{path} belongs in {MILESTONES}").into()));
+        }
         let Some(name) = path.strip_prefix(&directory) else {
             continue;
         };
-        let Some(number) = name
-            .strip_prefix('M')
-            .and_then(|rest| rest.strip_suffix(".ids"))
-            .and_then(|digits| match digits.parse::<usize>() {
-                Ok(number) => Some(number),
-                Err(_) => None,
-            })
-        else {
-            continue;
+        let Some(number) = milestone_number(name) else {
+            return Ok(Err(format!(
+                "{path} must use M1.ids, M2.ids, or a later number"
+            )
+            .into()));
         };
         numbered.insert(number, path.clone());
     }
     if numbered.is_empty() {
         return Ok(Err(format!("{directory} holds no M<n>.ids file").into()));
     }
-    let mut counts = Vec::new();
+    let mut sources = Vec::new();
     for (expected, (number, path)) in (1_usize..).zip(&numbered) {
         if *number != expected {
             return Ok(Err(format!(
@@ -773,14 +817,9 @@ pub(crate) fn milestones(
             )
             .into()));
         }
-        let source = read(path)?;
-        counts.push(u64::try_from(ids_count(&source)).map_err(io::Error::other)?);
+        sources.push(read(path)?);
     }
-    let current = read(&format!("{directory}CURRENT"))?;
-    let Some(current) = current_milestone(&current) else {
-        return Ok(Err(format!("{directory}CURRENT names no milestone").into()));
-    };
-    Ok(Ok(Milestones { counts, current }))
+    Ok(Ok(MilestoneLists { sources }))
 }
 
 /// The engines the census compares, each as `RECIPE LABEL=EXECUTABLE`: the recipe that builds it, then the argument `engines/census-all.sh` takes.
@@ -1096,49 +1135,20 @@ fn row(cells: &[&str]) -> String {
     format!("| {} |", cells.join(" | "))
 }
 
-/// The generated file, whole.
-fn render(
+fn milestone_lines(
     manifests: &[Manifest],
     milestones: &BTreeMap<String, Milestones>,
-    figures: &[Figure],
-) -> String {
-    let mut lines: Vec<String> = LICENSING
-        .iter()
-        .map(|(tag, value)| format!("<!-- SPDX-{tag}: {value} -->"))
-        .collect();
-    lines.extend([
-        "<!-- Generated by `cargo run -p xtask -- engines`; do not edit by hand. -->".to_owned(),
-        "# Reference engines".to_owned(),
-        String::new(),
-        "Every directory under `engines/` is one reference engine, and its `engine.toml` states what it is.".to_owned(),
-        "The gates and recipes that enumerate the engines read those manifests, and `just engines` writes this file from them, from each engine's milestone files and from `spec/`.".to_owned(),
-        "`just engines-check` fails when it is stale.".to_owned(),
-        String::new(),
-        row(&["Engine", "Language", "Directory", "Gate", "First required stage", "One census"]),
-        row(&["---", "---", "---", "---", "---", "---"]),
-    ]);
-    for manifest in manifests {
-        lines.push(row(&[
-            &manifest.label,
-            &manifest.language,
-            &format!(
-                "[`engines/{name}/`](../../engines/{name}/)",
-                name = manifest.name
-            ),
-            &format!("`just {}`", manifest.gate),
-            &format!("`{}`", manifest.verification_stage),
-            &format!("`just {} <kind>`", manifest.census),
-        ]));
-    }
-
-    lines.extend(transcription_lines(manifests));
-
-    lines.extend([
+) -> Vec<String> {
+    let mut lines = vec![
         String::new(),
         "## Milestones".to_owned(),
         String::new(),
-        "Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `milestones/CURRENT` names the milestone its gate runs the cumulative suite through.".to_owned(),
-    ]);
+        format!(
+            "The [shared milestone lists](../../{MILESTONES}/) assign each case to one milestone."
+        ),
+        "Each engine's `milestones/CURRENT` file names the last milestone its gate runs."
+            .to_owned(),
+    ];
     for manifest in manifests {
         let Some(partition) = milestones.get(&manifest.name) else {
             continue;
@@ -1170,6 +1180,48 @@ fn render(
             ]));
         }
     }
+    lines
+}
+
+/// The generated file, whole.
+fn render(
+    manifests: &[Manifest],
+    milestones: &BTreeMap<String, Milestones>,
+    figures: &[Figure],
+) -> String {
+    let mut lines: Vec<String> = LICENSING
+        .iter()
+        .map(|(tag, value)| format!("<!-- SPDX-{tag}: {value} -->"))
+        .collect();
+    lines.extend([
+        "<!-- Generated by `cargo run -p xtask -- engines`; do not edit by hand. -->".to_owned(),
+        "# Reference engines".to_owned(),
+        String::new(),
+        "Every directory under `engines/` is one reference engine, and its `engine.toml` states what it is.".to_owned(),
+        "The gates and recipes read the engine manifests.".to_owned(),
+        "`just engines` builds the inventory from the manifests, shared milestone lists, engine selections, and `spec/`.".to_owned(),
+        "`just engines-check` fails when it is stale.".to_owned(),
+        String::new(),
+        row(&["Engine", "Language", "Directory", "Gate", "First required stage", "One census"]),
+        row(&["---", "---", "---", "---", "---", "---"]),
+    ]);
+    for manifest in manifests {
+        lines.push(row(&[
+            &manifest.label,
+            &manifest.language,
+            &format!(
+                "[`engines/{name}/`](../../engines/{name}/)",
+                name = manifest.name
+            ),
+            &format!("`just {}`", manifest.gate),
+            &format!("`{}`", manifest.verification_stage),
+            &format!("`just {} <kind>`", manifest.census),
+        ]));
+    }
+
+    lines.extend(transcription_lines(manifests));
+
+    lines.extend(milestone_lines(manifests, milestones));
 
     lines.extend([
         String::new(),
@@ -1243,8 +1295,8 @@ mod tests {
 
     use super::{
         CAPTURED, Locale, Milestones, Mode, census_lines, class_runs, current_milestone, discover,
-        entries, field, ids_count, listed, listing, manifest, milestones, mode, quoted, records,
-        render, run, site_locale, stale, startup_figures, transcription_locale,
+        entries, field, ids_count, listed, listing, manifest, mode, quoted, records, render, run,
+        site_locale, stale, startup_figures, transcription_locale,
     };
     use crate::write::Scratch;
 
@@ -1442,7 +1494,87 @@ mod tests {
         assert_eq!(partition.through(2).to_string(), "18446744073709551616");
     }
 
-    /// One engine's milestone files, and each way they can fail to be a partition.
+    #[test]
+    fn current_names_exactly_one_milestone() {
+        assert_eq!(current_milestone("1\n# note\n2\n"), None);
+        assert_eq!(current_milestone("1\n1\n"), None);
+        assert_eq!(current_milestone("1\n# note\n"), Some(1));
+        assert_eq!(current_milestone("1\ninvalid\n"), None);
+    }
+
+    #[test]
+    fn a_shared_milestone_list_is_read_once() {
+        let ocaml = well_formed("ocaml", "OCaml", "ja", "[\"en\"]");
+        let racket = well_formed("racket", "Racket", "en", "[\"ja\"]");
+        let (tracked, mut read) = fixture_checkout(&[
+            ("engines/ocaml/engine.toml", &ocaml),
+            ("engines/ocaml/build", ""),
+            ("engines/ocaml/test", ""),
+            ("engines/ocaml/milestones/CURRENT", "1\n"),
+            ("engines/racket/engine.toml", &racket),
+            ("engines/racket/build", ""),
+            ("engines/racket/test", ""),
+            ("engines/racket/milestones/CURRENT", "2\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "a\nb\n"),
+            ("crates/jlreq-conformance/milestones/M2.ids", "c\n"),
+        ]);
+        let mut calls = Vec::new();
+        let (_, selections, errors) = super::read_engines(&tracked, |path| {
+            if path.starts_with("crates/jlreq-conformance/milestones/") {
+                calls.push(path.to_owned());
+            }
+            read(path)
+        })
+        .expect("the fixture is readable");
+        assert_eq!(errors, Vec::<String>::new());
+        assert_eq!(selections.len(), 2);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            selections
+                .get("ocaml")
+                .map(|selected| selected.through(selected.current)),
+            Some(2)
+        );
+        assert_eq!(
+            selections
+                .get("racket")
+                .map(|selected| selected.through(selected.current)),
+            Some(3)
+        );
+    }
+
+    fn milestones(
+        tracked: &[String],
+        engine: &str,
+        mut read: impl FnMut(&str) -> io::Result<String>,
+    ) -> io::Result<Result<Milestones, super::EngineError>> {
+        match super::milestone_lists(tracked, &mut read)? {
+            Ok(lists) => lists.select(engine, read),
+            Err(problem) => Ok(Err(problem)),
+        }
+    }
+
+    #[test]
+    fn only_shared_milestone_paths_can_list_cases() {
+        let first = "crates/jlreq-conformance/milestones/M1.ids";
+        for other in [
+            "engines/ocaml/milestones/M1.ids",
+            "crates/jlreq-conformance/milestones/M01.ids",
+            "crates/jlreq-conformance/milestones/M+1.ids",
+            "crates/jlreq-conformance/milestones/extra/M1.ids",
+            "crates/jlreq-conformance/milestones/M1.IDS",
+            "crates/jlreq-conformance/milestones/M0.ids",
+        ] {
+            let (files, read) = fixture_checkout(&[(first, "a\n"), (other, "b\n")]);
+            assert!(
+                super::milestone_lists(&files, read)
+                    .expect("the fixture is readable")
+                    .is_err_and(|error| error.contains(other))
+            );
+        }
+    }
+
+    /// A shared partition and the milestone selection for one engine.
     #[test]
     fn a_milestone_partition_is_read_from_its_files() {
         let read_ocaml = |files: &[(&str, &str)]| {
@@ -1453,12 +1585,15 @@ mod tests {
         let header = "# SPDX\n\ncase/a\ncase/b # note\n";
         let partition = read_ocaml(&[
             ("Cargo.toml", ""),
-            ("engines/ocaml/milestones/M1.ids", header),
-            ("engines/ocaml/milestones/M2.ids", "case/c\n"),
-            ("engines/ocaml/milestones/M2.txt", "case/d\ncase/e\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", header),
+            ("crates/jlreq-conformance/milestones/M2.ids", "case/c\n"),
+            (
+                "crates/jlreq-conformance/milestones/M2.txt",
+                "case/d\ncase/e\n",
+            ),
             ("engines/ocaml/milestones/CURRENT", "# the milestone\n2\n"),
             ("engines/ocaml/milestones/README.md", "M3\n"),
-            ("engines/racket/milestones/M3.ids", "case/f\n"),
+            ("engines/racket/milestones/CURRENT", "1\n"),
         ])
         .expect("every file the partition names is in the fixture");
         assert_eq!(
@@ -1467,11 +1602,11 @@ mod tests {
                 counts: vec![2, 1],
                 current: 2,
             }),
-            "only this engine's M<n>.ids files are milestones"
+            "the shared lists and the OCaml selection determine the partition"
         );
 
         let unreadable = milestones(
-            &["engines/ocaml/milestones/M1.ids".to_owned()],
+            &["crates/jlreq-conformance/milestones/M1.ids".to_owned()],
             "ocaml",
             |_| Err(io::Error::other("unreadable")),
         )
@@ -1480,7 +1615,7 @@ mod tests {
 
         let none = read_ocaml(&[
             ("engines/ocaml/milestones/CURRENT", "1\n"),
-            ("engines/ocaml/milestones/M1.txt", "case/a\n"),
+            ("crates/jlreq-conformance/milestones/M1.txt", "case/a\n"),
         ])
         .expect("nothing is read");
         assert!(
@@ -1490,8 +1625,8 @@ mod tests {
         );
 
         let gap = read_ocaml(&[
-            ("engines/ocaml/milestones/M1.ids", "case/a\n"),
-            ("engines/ocaml/milestones/M3.ids", "case/b\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "case/a\n"),
+            ("crates/jlreq-conformance/milestones/M3.ids", "case/b\n"),
             ("engines/ocaml/milestones/CURRENT", "3\n"),
         ])
         .expect("every file the partition names is in the fixture");
@@ -1502,7 +1637,7 @@ mod tests {
         );
 
         let unclaimed = read_ocaml(&[
-            ("engines/ocaml/milestones/M1.ids", "case/a\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "case/a\n"),
             ("engines/ocaml/milestones/CURRENT", "# none yet\n"),
         ])
         .expect("every file the partition names is in the fixture");
@@ -1514,7 +1649,7 @@ mod tests {
         );
 
         assert!(
-            read_ocaml(&[("engines/ocaml/milestones/M1.ids", "case/a\n")]).is_err(),
+            read_ocaml(&[("crates/jlreq-conformance/milestones/M1.ids", "case/a\n")]).is_err(),
             "a partition with no CURRENT cannot say what the gate runs"
         );
         assert_eq!(ids_count("# header\n\ncase/one\ncase/two # note\n"), 2);
@@ -1751,6 +1886,8 @@ mod tests {
             "23 questions".to_owned(),
         )];
         let rendered = render(&[haskell], &milestones, &figures);
+        assert!(rendered.contains("](../../crates/jlreq-conformance/milestones/)"));
+        assert!(!rendered.contains("each engine's milestone files"));
         for expected in [
             "<!-- SPDX-FileCopyrightText: 2026 jlreq contributors -->\n<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->\n",
             "| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `ci` | `just census-haskell <kind>` |\n",

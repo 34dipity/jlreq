@@ -4,7 +4,8 @@
 # Reference engines
 
 Every directory under `engines/` is one reference engine, and its `engine.toml` states what it is.
-The gates and recipes that enumerate the engines read those manifests, and `just engines` writes this file from them, from each engine's milestone files and from `spec/`.
+The gates and recipes read the engine manifests.
+`just engines` builds the inventory from the manifests, shared milestone lists, engine selections, and `spec/`.
 `just engines-check` fails when it is stale.
 
 | Engine | Language | Directory | Gate | First required stage | One census |
@@ -27,7 +28,8 @@ An engine is built from one transcription, and its tests may embed another and c
 
 ## Milestones
 
-Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `milestones/CURRENT` names the milestone its gate runs the cumulative suite through.
+The [shared milestone lists](../../crates/jlreq-conformance/milestones/) assign each case to one milestone.
+Each engine's `milestones/CURRENT` file names the last milestone its gate runs.
 
 ### Haskell
 

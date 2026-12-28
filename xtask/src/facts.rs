@@ -2651,12 +2651,10 @@ mod tests {
             ),
             ("engines/ocaml/README.md", readme),
             ("engines/ocaml/lib/specdata/dune", &dune),
-            ("engines/ocaml/milestones/M1.ids", "a\nb\n"),
-            ("engines/ocaml/milestones/M2.ids", "c\n"),
+            ("crates/jlreq-conformance/milestones/M1.ids", "a\nb\n"),
+            ("crates/jlreq-conformance/milestones/M2.ids", "c\n"),
             ("engines/ocaml/milestones/CURRENT", "2\n"),
             ("engines/racket/specdata.rkt", &racket),
-            ("engines/racket/milestones/M1.ids", "a\nb\n"),
-            ("engines/racket/milestones/M2.ids", "c\n"),
             ("engines/racket/milestones/CURRENT", "2\n"),
             (
                 POLICY_QUESTIONS,
@@ -2715,7 +2713,7 @@ mod tests {
                 inspection.data,
                 inspection.sources
             ),
-            (12, 4, 19, 8),
+            (12, 4, 17, 8),
             "nine counts and three locales; the archival log, this file, the upstream snapshot and the unreadable file are not read"
         );
         assert_eq!(
