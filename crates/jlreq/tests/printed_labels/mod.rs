@@ -6,6 +6,23 @@ use super::{
     fonts, layout_options, page_format,
 };
 
+pub(super) fn check_moved_number(
+    moved: &jlreq::PageLabel,
+    fourth: &jlreq::Page,
+    fifth: &jlreq::Page,
+) -> Result<(), FixtureError> {
+    let (left, top, width, _) = moved.line().bounds().exact();
+    let total = left
+        .checked_mul(2)
+        .and_then(|twice| twice.checked_add(width));
+    ensure!(matches!(total, Some(4095 | 4096)));
+    ensure_eq!(top, 2560);
+    ensure!(fourth.running_head().is_none() && fourth.page_number().is_none());
+    ensure_eq!(fifth.page_number().map(jlreq::PageLabel::text), Some("5"));
+    ensure_eq!(fifth.running_head().map(jlreq::PageLabel::text), Some("節"));
+    Ok(())
+}
+
 #[test]
 fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(), FixtureError> {
     let fonts = fonts()?;

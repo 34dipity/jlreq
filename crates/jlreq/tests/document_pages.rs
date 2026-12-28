@@ -789,15 +789,7 @@ fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Resu
         .page_number()
         .ok_or_else(|| FixtureError::Mismatch("moved number".into()))?;
     ensure_eq!(moved.text(), "3");
-    let (left, top, width, _) = moved.line().bounds().exact();
-    let total = left
-        .checked_mul(2)
-        .and_then(|twice| twice.checked_add(width));
-    ensure!(matches!(total, Some(4095 | 4096)));
-    ensure_eq!(top, 2560);
-    ensure!(fourth.running_head().is_none() && fourth.page_number().is_none());
-    ensure_eq!(fifth.page_number().map(jlreq::PageLabel::text), Some("5"));
-    ensure_eq!(fifth.running_head().map(jlreq::PageLabel::text), Some("節"));
+    printed_labels::check_moved_number(moved, fourth, fifth)?;
     let saved = jlreq::replay::write(&doc, &options, &fonts);
     ensure!(saved.contains("omit-heads-on=1,4"));
     ensure!(saved.contains("omit-numbers-on=2,4"));
