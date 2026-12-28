@@ -772,25 +772,32 @@ impl MilestoneLists {
 
 pub(crate) const MILESTONES: &str = "crates/jlreq-conformance/milestones";
 
+fn milestone_number(name: &str) -> Option<usize> {
+    let digits = name.strip_prefix('M')?.strip_suffix(".ids")?;
+    let Ok(number) = digits.parse::<usize>() else {
+        return None;
+    };
+    (number > 0 && number.to_string() == digits).then_some(number)
+}
+
 pub(crate) fn milestone_lists(
     tracked: &[String],
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Result<MilestoneLists, EngineError>> {
     let directory = format!("{MILESTONES}/");
     let mut numbered: BTreeMap<usize, String> = BTreeMap::new();
-    for path in tracked {
+    for path in tracked.iter().filter(|path| path.ends_with(".ids")) {
+        if path.starts_with("engines/") && path.contains("/milestones/") {
+            return Ok(Err(format!("{path} belongs in {MILESTONES}").into()));
+        }
         let Some(name) = path.strip_prefix(&directory) else {
             continue;
         };
-        let Some(number) = name
-            .strip_prefix('M')
-            .and_then(|rest| rest.strip_suffix(".ids"))
-            .and_then(|digits| match digits.parse::<usize>() {
-                Ok(number) => Some(number),
-                Err(_) => None,
-            })
-        else {
-            continue;
+        let Some(number) = milestone_number(name) else {
+            return Ok(Err(format!(
+                "{path} must use M1.ids, M2.ids, or a later number"
+            )
+            .into()));
         };
         numbered.insert(number, path.clone());
     }
@@ -1528,6 +1535,24 @@ mod tests {
             Ok(lists) => lists.select(engine, read),
             Err(problem) => Ok(Err(problem)),
         }
+    }
+
+    #[test]
+    fn only_shared_milestone_paths_can_list_cases() -> io::Result<()> {
+        let first = "crates/jlreq-conformance/milestones/M1.ids";
+        for other in [
+            "engines/ocaml/milestones/M1.ids",
+            "crates/jlreq-conformance/milestones/M01.ids",
+            "crates/jlreq-conformance/milestones/M+1.ids",
+            "crates/jlreq-conformance/milestones/extra/M1.ids",
+            "crates/jlreq-conformance/milestones/M0.ids",
+        ] {
+            let (files, read) = fixture_checkout(&[(first, "a\n"), (other, "b\n")]);
+            assert!(
+                super::milestone_lists(&files, read)?.is_err_and(|error| error.contains(other))
+            );
+        }
+        Ok(())
     }
 
     /// A shared partition and the milestone selection for one engine.
