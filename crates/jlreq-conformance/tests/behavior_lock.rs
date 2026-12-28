@@ -33,7 +33,7 @@ mod published;
 use lock::Record;
 use lock_support as lock;
 use protocol::{Unanswered, layout_json, parse_request, refusal_json};
-use published::cases;
+use published::paragraphs;
 
 /// Where this half of the lock lives, relative to this crate.
 const LOCK: &str = "tests/behavior.lock";
@@ -77,7 +77,7 @@ fn answer(request: &Value) -> serde_json::Result<Record> {
 /// Every published case answers what it answered when the lock was last blessed.
 #[test]
 fn every_published_case_answers_as_it_did() -> Result<(), Box<dyn Error>> {
-    let cases = cases()?;
+    let cases = paragraphs()?;
     check!(cases.len() > 80, "the built-in suite is present");
     let mut digests = BTreeMap::new();
     for (id, request, _) in &cases {
