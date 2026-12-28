@@ -762,7 +762,8 @@ It is never settled by reading the other engine's source and copying its answer,
 
 ### Milestone gating
 
-A reference engine reaches the full suite through ordered, disjoint milestones; its `milestones/` directory holds the partition and `CURRENT` names the milestone the tree claims.
+The [shared lists](../../crates/jlreq-conformance/milestones/) assign each case to one milestone.
+Each reference engine records its last supported milestone in its own `milestones/CURRENT` file.
 The gate runs every case through `CURRENT` and rejects an empty selection.
 Each manifest names the first stage that requires the gate in `verification_stage`.
 The [engine inventory](../generated/engines.md) lists the stages and milestones.

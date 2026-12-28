@@ -27,7 +27,8 @@ An engine is built from one transcription, and its tests may embed another and c
 
 ## Milestones
 
-Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `milestones/CURRENT` names the milestone its gate runs the cumulative suite through.
+The [shared milestone lists](../../crates/jlreq-conformance/milestones/) assign each case to one milestone.
+Each engine's `milestones/CURRENT` file names the last milestone its gate runs.
 
 ### Haskell
 
