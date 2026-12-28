@@ -215,7 +215,7 @@ fn reading_before_a_stop(
 
 #[test]
 fn mono_ruby_rounding_decides_whether_the_tab_reaches_the_stop() {
-    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+    for mode in WritingMode::ALL {
         let leading = |stops: &[i32]| reading_before_a_stop(mode, Remainder::Leading, stops);
         assert_eq!(leading(&[3_001]), Ok(vec![(0..9, 3_001), (9..16, 5_001)]));
         assert_eq!(leading(&[3_001, 7_500]), Ok(vec![(0..16, 9_500)]));
