@@ -1172,7 +1172,11 @@ fn render(
         String::new(),
         "## Milestones".to_owned(),
         String::new(),
-        "Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `milestones/CURRENT` names the milestone its gate runs the cumulative suite through.".to_owned(),
+        format!(
+            "The [shared milestone lists](../../{MILESTONES}/) assign each case to one milestone."
+        ),
+        "Each engine's `milestones/CURRENT` file names the last milestone its gate runs."
+            .to_owned(),
     ]);
     for manifest in manifests {
         let Some(partition) = milestones.get(&manifest.name) else {
@@ -1867,6 +1871,7 @@ mod tests {
             "23 questions".to_owned(),
         )];
         let rendered = render(&[haskell], &milestones, &figures);
+        assert!(rendered.contains("](../../crates/jlreq-conformance/milestones/)"));
         for expected in [
             "<!-- SPDX-FileCopyrightText: 2026 jlreq contributors -->\n<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->\n",
             "| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `ci` | `just census-haskell <kind>` |\n",
