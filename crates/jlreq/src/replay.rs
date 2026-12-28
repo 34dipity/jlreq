@@ -59,8 +59,10 @@
 //! ```
 
 mod parallel;
+mod settings;
 mod shrink;
 
+use settings::{feature_of, variation_of, variation_value};
 pub use shrink::{DEFAULT_ATTEMPTS, Shrunk, shrink, shrink_within};
 
 use crate::document::{DocumentConstruct, TextRole};
@@ -2506,13 +2508,7 @@ fn face_variations(text: &str) -> Result<Vec<FontVariation>, LayoutError> {
         if !tags.insert(tag.bytes()) {
             return Err(malformed("a face states a variation axis more than once"));
         }
-        let value = number::<i32>(value)?;
-        if !(-MAX_UNITS_26_6..=MAX_UNITS_26_6).contains(&value) {
-            return Err(LayoutError::invalid_option(
-                OptionKind::Variation,
-                "value must be representable in 26.6 fixed point",
-            ));
-        }
+        let value = variation_value(value)?;
         found.push(FontVariation { tag, value });
     }
     Ok(found)
@@ -2782,33 +2778,6 @@ fn tag_of(text: &str) -> Result<OpenTypeTag, LayoutError> {
         return Err(malformed("an OpenType tag is not four characters"));
     };
     Ok(OpenTypeTag(four))
-}
-
-fn feature_of(text: &str) -> Result<OpenTypeFeature, LayoutError> {
-    let (tag, value) = text
-        .split_once(['=', ':'])
-        .ok_or_else(|| malformed("a feature is not `tag=value`"))?;
-    Ok(OpenTypeFeature {
-        tag: tag_of(tag.trim())?,
-        value: number(value)?,
-    })
-}
-
-fn variation_of(text: &str) -> Result<FontVariation, LayoutError> {
-    let (tag, value) = text
-        .split_once(['=', ':'])
-        .ok_or_else(|| malformed("a variation is not `tag=value`"))?;
-    let value = number::<i32>(value)?;
-    if !(-MAX_UNITS_26_6..=MAX_UNITS_26_6).contains(&value) {
-        return Err(LayoutError::invalid_option(
-            OptionKind::Variation,
-            "value must be representable in 26.6 fixed point",
-        ));
-    }
-    Ok(FontVariation {
-        tag: tag_of(tag.trim())?,
-        value,
-    })
 }
 
 fn feature_list(text: &str) -> Result<Vec<OpenTypeFeature>, LayoutError> {
@@ -3185,6 +3154,39 @@ mod tests {
             string_list("plain,\"\\q\""),
             Err(malformed("a quoted value carries an unknown escape"))
         );
+    }
+
+    #[test]
+    fn replay_settings_preserve_exact_coordinates_and_error_order() {
+        let edges: [i32; 5] = [-536_870_848, -1, 0, 536_870_847, 536_870_848];
+        for value in edges {
+            let text = value.to_string();
+            assert_eq!(super::variation_value(&text), Ok(value));
+            for split in ["=", ":"] {
+                let record = format!("wght {split} {text}");
+                assert_eq!(
+                    variation_of(&record).map(super::FontVariation::value_26_6),
+                    Ok(value)
+                );
+            }
+        }
+        for text in ["-536870849", "536870849"] {
+            assert_eq!(
+                super::variation_value(text).unwrap_err().code(),
+                "option.variation"
+            );
+        }
+        assert_eq!(
+            feature_of("abc=x"),
+            Err(malformed("an OpenType tag is not four characters"))
+        );
+        assert_eq!(
+            variation_of("abc:536870849").unwrap_err().code(),
+            "option.variation"
+        );
+        let feature = feature_of("kern: 7").unwrap();
+        assert_eq!(feature.value(), 7);
+        assert_eq!(feature_of("kern=7"), Ok(feature));
     }
 
     #[test]
