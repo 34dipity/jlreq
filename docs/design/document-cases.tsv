@@ -287,3 +287,23 @@
 4.1.4/heading-start-and-blank-pages-vertical-two-columns-column-4-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
 4.1.4/heading-start-and-blank-pages-vertical-two-columns-page-5-before	4.1.4	layout	wire_document_fills_each_vertical_column_before_a_forced_page_start wire_document_honors_heading_starts_and_preserves_blank_leaves
 4.1.4/heading-start-and-blank-pages-vertical-two-columns-recto-1-before	4.1.4	layout	wire_document_honors_heading_starts_and_preserves_blank_leaves
+4.1.6/centered-heading-span-1	4.1.6	layout.heading-does-not-fit	wire_document_centers_measured_headings_and_refuses_a_lost_block
+4.1.6/centered-heading-span-2	4.1.6	layout	wire_document_centers_measured_headings_and_refuses_a_lost_block
+4.1.6/centered-heading-span-6	4.1.6	layout.heading-does-not-fit	wire_document_centers_measured_headings_and_refuses_a_lost_block
+4.1.6/closing-column-reserves-heading	4.1.6 4.5.3	layout	wire_document_counts_the_heading_reservation_when_closing_a_page
+4.1.6/footnote-and-figure-after-heading-2-columns	4.1.6 4.2.5 4.3.2	layout	wire_document_combines_heading_footnote_carry_and_an_illustration
+4.1.6/footnote-and-figure-after-heading-one-column	4.1.6 4.2.5 4.3.2	layout	wire_document_combines_heading_footnote_carry_and_an_illustration
+4.1.6/reserve-heading-before-figure-short-title	4.1.6 4.3.2	layout.heading-does-not-fit	wire_document_reserves_every_heading_line_before_wrapping_the_following_text
+4.1.6/reserve-heading-before-figure-title-before-plate	4.1.6 4.3.2	layout	wire_document_reserves_every_heading_line_before_wrapping_the_following_text
+4.1.6/two-column-recorded-heading	4.1.6	layout	wire_document_checks_document_suite_data_before_recomputing
+4.1.7/heading-at-column-foot-horizontal-2-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-horizontal-7-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-2-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-3-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-7-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-7-before-move	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-at-column-foot-vertical-8-before-default	4.1.7	layout	wire_document_places_the_heading_as_in_figures_216_and_217
+4.1.7/heading-keeps-first-body-lines-2-columns-orphan-1	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.7/heading-keeps-first-body-lines-2-columns-orphan-2	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.7/heading-keeps-first-body-lines-one-column-orphan-1	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
+4.1.7/heading-keeps-first-body-lines-one-column-orphan-2	4.1.7 3.5.4	layout	wire_document_moves_the_whole_heading_to_avoid_a_short_first_column
