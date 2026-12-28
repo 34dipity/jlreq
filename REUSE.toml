@@ -36,6 +36,7 @@ path = [
   "crates/jlreq/tests/workload.txt",
   "crates/jlreq/tests/behavior.lock",
   "crates/jlreq-conformance/tests/behavior.lock",
+  "crates/jlreq-conformance/tests/document-limits.lock",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 jlreq contributors"
