@@ -232,3 +232,56 @@ fn printed_labels_place_vertical_text_along_both_fore_edges() -> Result<(), Fixt
     ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
     Ok(())
 }
+
+#[test]
+fn printed_labels_replay_pair_spacing_clearance_and_hidden_numbers() -> Result<(), FixtureError> {
+    use jlreq::LabelPosition::{BottomCenter, TopCenter, TopOuter};
+    let fonts = fonts()?;
+    let format = page_format(16.0, 12, 2, 1)?;
+    let options = LayoutOptions::for_pages(format);
+    let labels = jlreq::PageLabels::new(FontSize::try_new(8.0)?)
+        .with_running_heads("節", None)?
+        .with_gap(28.0)?
+        .with_positions(TopOuter, TopOuter)
+        .with_inset(true)
+        .with_narrow_pair();
+    let mut builder = DocumentBuilder::new("日");
+    for number in [true, false] {
+        let settings = if number {
+            labels.clone()
+        } else {
+            labels
+                .clone()
+                .with_positions(TopCenter, BottomCenter)
+                .with_page_numbers(false)
+        };
+        builder.page_labels(settings);
+        let book = builder.build()?;
+        let layout = jlreq::layout_document(&book, &fonts, options.clone())?;
+        let page = layout
+            .pages()
+            .first()
+            .ok_or_else(|| FixtureError::Mismatch("numbered page".into()))?;
+        let title = page
+            .running_head()
+            .ok_or_else(|| FixtureError::Mismatch("section".into()))?;
+        let (x, y, title_width, _) = title.line().bounds().exact();
+        ensure_eq!(y, -2304);
+        ensure_eq!(page.page_number().is_some(), number);
+        if let Some(folio) = page.page_number() {
+            let (left, _, width, _) = folio.line().bounds().exact();
+            ensure_eq!(
+                left.checked_sub(title_width).and_then(|v| v.checked_sub(x)),
+                Some(768)
+            );
+            ensure_eq!(left.checked_add(width), Some(11264));
+        } else {
+            ensure_eq!(x, 5888);
+        }
+        let saved = jlreq::replay::write(&book, &options, &fonts);
+        let bundle = jlreq::replay::read(&saved)?;
+        ensure_eq!(bundle.document(), &book);
+        ensure_eq!(bundle.replay(&fonts)?, layout);
+    }
+    Ok(())
+}
