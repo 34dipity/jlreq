@@ -32,6 +32,13 @@ pub(crate) const ENGINES: Gate = Gate {
     },
 };
 
+pub(crate) const ALL: Gate = Gate {
+    name: "census-all",
+    purpose: "all engine pairs agree on every census request and match the published counts",
+    reference: "docs/design/conformance.md",
+    run: run_all,
+};
+
 pub(crate) const GATE: Gate = Gate {
     name: "census",
     purpose: "both engines returned the same answer exactly once per request ID",
@@ -188,6 +195,65 @@ fn measure(
         counts.push(count);
     }
     Ok((requests.len(), counts))
+}
+
+const OUTPUT: &str = "target/census";
+
+fn collect(probe: &str, columns: &[engines::Engine<'_>]) -> io::Result<(String, Vec<String>)> {
+    let registry = Path::new(OUTPUT).join("kinds");
+    capture(probe, &["kinds"], None, &registry)?;
+    let names = std::fs::read_to_string(registry)?;
+    let mut rows = Vec::new();
+    for kind in kinds(&names)? {
+        let requests = Path::new(OUTPUT).join(format!("{kind}.requests.ndjson"));
+        capture(probe, &["generate", kind], None, &requests)?;
+        for &(label, executable) in columns {
+            let name = label.to_ascii_lowercase();
+            let raw = Path::new(OUTPUT).join(format!("{kind}.{name}.raw"));
+            capture(executable, &[], Some(&requests), &raw)?;
+        }
+        let (cases, counts) = measure(OUTPUT, kind, columns)?;
+        println!("census {kind}: {cases} requests");
+        rows.push((kind, cases, counts));
+    }
+    render(columns, &rows)
+}
+
+fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [probe, published, arguments @ ..] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census-all PROBE SUMMARY LABEL=EXECUTABLE LABEL=EXECUTABLE ...",
+        ));
+    };
+    let output = Path::new(OUTPUT);
+    let generated = output.join("conformance-summary.md");
+    let record = output.join("conformance-run.md");
+    let expected = std::fs::read(published);
+    write::file(&record, b"Census incomplete.\n")?;
+    write::file(&generated, b"")?;
+    let source = revision(Path::new("."))?;
+    let columns = engines(arguments)?;
+    let (summary, mut findings) = collect(probe, &columns)?;
+    if revision(Path::new("."))? != source {
+        return Err(invalid(format!(
+            "the source changed during the census of {source}"
+        )));
+    }
+    let notes = findings.join("\n");
+    let measured = format!("Source revision `{source}`.\n\n{notes}\n\n{summary}");
+    write::file(&record, measured.as_bytes())?;
+    println!("{measured}");
+    if findings.is_empty() {
+        write::file(&generated, summary.as_bytes())?;
+        if expected? != summary.as_bytes() {
+            findings.push(format!(
+                "{published} is stale, compare it with {}",
+                generated.display()
+            ));
+        }
+    }
+    Ok(findings)
 }
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
@@ -392,5 +458,13 @@ mod tests {
         super::capture("sh", &["-c", "echo done"], None, &target)?;
         assert_eq!(std::fs::read_to_string(target)?, "done\n");
         Ok(())
+    }
+
+    #[test]
+    fn require_a_probe_and_published_figures_for_the_full_census() {
+        let result = crate::gate("census-all").map(|gate| (gate.run)(&[]));
+        assert!(
+            matches!(result, Some(Err(error)) if error.kind() == io::ErrorKind::InvalidInput && error.to_string().contains("PROBE SUMMARY"))
+        );
     }
 }
