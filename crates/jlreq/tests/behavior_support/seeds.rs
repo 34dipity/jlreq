@@ -23,6 +23,7 @@ use jlreq_core::{
     TabStop as CoreTabStop,
 };
 
+use super::replay_input;
 use crate::bytes::byte_text;
 use crate::facade;
 use crate::lock::{self, Record};
@@ -489,8 +490,7 @@ fn region_flow(data: &[u8]) -> Result<Record, BehaviorError> {
 /// `fuzz_targets/replay_bundle.rs`: the bundle read, written back, and shrunk under the harness's structural predicate.
 fn replay_bundle(data: &[u8]) -> Result<Record, BehaviorError> {
     let mut record = Record::new();
-    let text = byte_text(data);
-    let bundle = match replay::read(&text) {
+    let bundle = match replay_input::read(data) {
         Ok(bundle) => bundle,
         Err(error) => {
             facade::error(&mut record, &error);
@@ -499,10 +499,10 @@ fn replay_bundle(data: &[u8]) -> Result<Record, BehaviorError> {
     };
     let fonts = crate::scenarios::fixture_fonts()?;
     facade::bundle(&mut record, &bundle, &fonts)?;
-    let wanted = |held: &replay::Bundle| !held.document().text().is_empty();
-    record.flag(wanted(&bundle));
-    if wanted(&bundle) {
-        let shrunk = replay::shrink_within(&bundle, 64, wanted);
+    let wanted = replay_input::wanted(&bundle);
+    record.flag(wanted);
+    if wanted {
+        let shrunk = replay_input::shrink(&bundle);
         record.count(shrunk.tried());
         record.count(shrunk.kept());
         record.count(shrunk.rounds());
