@@ -27,6 +27,7 @@ use std::path::Path;
 use crate::repository;
 use crate::shared::{self, Gate};
 
+pub(crate) mod commands;
 #[cfg(kani)]
 mod kani_laws;
 use crate::write;
@@ -1363,6 +1364,15 @@ mod tests {
             assert_ne!(input, source);
             assert!(read(&input).is_err());
         }
+    }
+
+    #[test]
+    fn the_optional_engine_check_runs_only_the_manifest_gates() {
+        let gate = crate::gate("available-engines");
+        assert_eq!(gate.map(|g| g.name), Some("available-engines"));
+        let run = gate.expect("engine discovery").run;
+        let failure = run(&["another-gate".to_owned()]).expect_err("only registered gates");
+        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]
