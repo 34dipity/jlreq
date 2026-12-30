@@ -13,7 +13,7 @@ use quote::ToTokens as _;
 use xtask::lints::Source;
 
 const PATH: &str = "reviewed/source.rs";
-const CORPUS: &str = "../fuzz/corpus/rust_source";
+const SEEDS: &str = "../fuzz/seeds/rust_source";
 const BOM_SEED: &str = "bom-and-shebang.rs.in";
 
 fn fingerprint(item: &syn::Item) -> (&str, String) {
@@ -147,7 +147,7 @@ fn native_expectations() -> Vec<ExpectedSource<'static>> {
 
 fn replay_corpus(root: &Path, expectations: &[ExpectedSource<'_>]) -> io::Result<()> {
     let expected: BTreeSet<&str> = expectations.iter().map(|(name, _, _)| *name).collect();
-    let present: BTreeSet<String> = fs::read_dir(root.join(CORPUS))?
+    let present: BTreeSet<String> = fs::read_dir(root.join(SEEDS))?
         .map(|entry| {
             entry?.file_name().into_string().map_err(|name| {
                 io::Error::other(format!(
@@ -159,13 +159,13 @@ fn replay_corpus(root: &Path, expectations: &[ExpectedSource<'_>]) -> io::Result
         .collect::<io::Result<_>>()?;
     check(
         present.iter().map(String::as_str).collect::<BTreeSet<_>>() == expected,
-        CORPUS,
+        SEEDS,
         "reviewed file inventory changed",
     )?;
 
     for &expected_source in expectations {
         let (name, _, _) = expected_source;
-        let text = fs::read_to_string(root.join(CORPUS).join(name))?;
+        let text = fs::read_to_string(root.join(SEEDS).join(name))?;
         replay_source(&text, expected_source)?;
         let marked = xtask::syntax::shebang_with_byte_order_mark(&text);
         check(
@@ -283,7 +283,7 @@ fn the_reviewed_native_sum_corpus_preserves_translation_and_rejection() {
         ("native_sum_unsupported.rs.txt", None),
     ] {
         let source =
-            fs::read_to_string(root.join(CORPUS).join(name)).expect("reviewed input is readable");
+            fs::read_to_string(root.join(SEEDS).join(name)).expect("reviewed input is readable");
         let translated = xtask::native_sum::translation::translate(&source);
         let expression = match &translated {
             Ok(value) => Some(value.lean_expression()),
@@ -319,7 +319,7 @@ fn the_reviewed_weight_corpus_preserves_normalization_and_input_selection() {
         ("native_weights_wrong_input.rs.txt", None),
     ] {
         let source =
-            fs::read_to_string(root.join(CORPUS).join(name)).expect("reviewed input is readable");
+            fs::read_to_string(root.join(SEEDS).join(name)).expect("reviewed input is readable");
         let translated = xtask::native_sum::translation::translate_denominator(&source);
         let expression = match &translated {
             Ok(value) => Some(value.lean_expression()),
@@ -347,7 +347,7 @@ fn the_reviewed_ceiling_corpus_preserves_comparison_and_rejection() {
         ("native_ceiling_unsupported.rs.txt", None),
     ] {
         let source =
-            fs::read_to_string(root.join(CORPUS).join(name)).expect("reviewed input is readable");
+            fs::read_to_string(root.join(SEEDS).join(name)).expect("reviewed input is readable");
         let translated = xtask::native_sum::comparison::translate(&source);
         let expression = match &translated {
             Ok(value) => Some(value.lean_expression()),
@@ -367,9 +367,9 @@ fn the_reviewed_ceiling_corpus_preserves_comparison_and_rejection() {
 #[test]
 fn the_reviewed_step_corpus_preserves_faults_and_rejection() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let normal_source = fs::read_to_string(root.join(CORPUS).join("native_step.rs.txt"))
+    let normal_source = fs::read_to_string(root.join(SEEDS).join("native_step.rs.txt"))
         .expect("the reviewed transition is readable");
-    let altered_source = fs::read_to_string(root.join(CORPUS).join("native_step_sub.rs.txt"))
+    let altered_source = fs::read_to_string(root.join(SEEDS).join("native_step_sub.rs.txt"))
         .expect("the reviewed fault is readable");
     let normal = xtask::native_sum::step::translate(&normal_source)
         .expect("the reviewed transition is supported");
@@ -379,7 +379,7 @@ fn the_reviewed_step_corpus_preserves_faults_and_rejection() {
     assert_ne!(normal.lean_expression(), altered.lean_expression());
 
     let unsupported_source =
-        fs::read_to_string(root.join(CORPUS).join("native_step_unsupported.rs.txt"))
+        fs::read_to_string(root.join(SEEDS).join("native_step_unsupported.rs.txt"))
             .expect("the reviewed unsupported operation is readable");
     let error = xtask::native_sum::step::translate(&unsupported_source)
         .expect_err("wrapping arithmetic is outside the transition fragment");
