@@ -1079,12 +1079,31 @@ fn normal_ci_requires_only_the_four_merge_checks() -> Result<(), TestError> {
     Ok(())
 }
 
-/// Whether one recipe's own body passes when a command it needs is missing: it asks for the command with `command -v` and says SKIPPED.
-///
-/// Optional developer shortcuts must stay outside required checks.
+/// The optional shortcuts can succeed even when a toolchain is missing.
 fn skips_without_a_command(recipe: &Recipe) -> bool {
-    recipe.body.iter().any(|line| line.contains("command -v"))
-        && recipe.body.iter().any(|line| line.contains("SKIPPED"))
+    recipe.body.iter().any(|line| {
+        line.contains("just _conform-engines") || line.contains("xtask -- available-engines")
+    }) || (recipe.body.iter().any(|line| line.contains("command -v"))
+        && recipe.body.iter().any(|line| line.contains("SKIPPED")))
+}
+
+#[test]
+fn only_the_optional_engine_recipe_accepts_a_missing_toolchain() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    let optional = list.get("_conform-engines").expect("optional check");
+    assert_eq!(
+        optional.body,
+        ["cargo run --quiet -p xtask -- available-engines"]
+    );
+    for name in ["_conform-engines", "conform-engines"] {
+        assert!(skips_without_a_command(list.get(name).expect("shortcut")));
+    }
+    for name in ["haskell-gate", "ocaml-gate", "racket-gate"] {
+        assert!(!skips_without_a_command(
+            list.get(name).expect("required gate")
+        ));
+    }
 }
 
 #[test]

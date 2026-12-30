@@ -792,27 +792,13 @@ _engine-milestone engine m: _target-dir
     cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson"
 
 # Run each installed reference engine as a convenience during development.
-# Both required stages use the named gates directly.
 conform-engines:
     {{ if os() == "windows" { "Get-ChildItem engines/*/engine.toml | ForEach-Object { Write-Output ('SKIPPED ' + $_.Directory.Name + ': the engine recipes are POSIX shell') }" } else { "just _conform-engines" } }}
 
 # Report which stage needs a missing toolchain.
 [private]
 _conform-engines:
-    #!/bin/sh
-    set -eu
-    for manifest in engines/*/engine.toml; do
-        engine=${manifest#engines/}
-        engine=${engine%/engine.toml}
-        toolchain=$(just _manifest "$engine" toolchain)
-        gate=$(just _manifest "$engine" gate)
-        stage=$(just _manifest "$engine" verification_stage)
-        if command -v "$toolchain" > /dev/null 2>&1; then
-            just "$gate"
-        else
-            echo "SKIPPED $gate: no $toolchain on PATH (required by just $stage)"
-        fi
-    done
+    cargo run --quiet -p xtask -- available-engines
 
 # Explain one conformance case's difference field by field, which `DIFF <case-id>` does
 # not. The comparison is structural, so a key order is never reported and a missing key
