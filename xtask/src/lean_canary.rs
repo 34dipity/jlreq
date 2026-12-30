@@ -89,3 +89,36 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
     }
     Ok(Vec::new())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::rejected;
+
+    #[test]
+    fn require_every_reason_and_the_rejection_exit_status() {
+        let errors = "building audit\n\
+            jlreq-audit: REJECT Canary.unfinished: sorryAx (an unfinished proof)\n\
+            jlreq-audit: REJECT Canary.compiled: Canary.compiled._native.native_decide_1 (trust in compiled code)\n\
+            jlreq-audit: REJECT Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)\n";
+        assert!(rejected(Some(1), errors));
+        for code in [None, Some(0), Some(2), Some(101)] {
+            assert!(!rejected(code, errors));
+        }
+        assert!(!rejected(Some(1), ""));
+        for needle in [
+            "sorryAx",
+            "compiled._native",
+            "native_decide",
+            "compiled code",
+            "no witness",
+            "Canary.hypothetical",
+        ] {
+            assert!(!rejected(Some(1), &errors.replace(needle, "unexpected")));
+        }
+        assert!(!rejected(
+            Some(1),
+            &format!("{errors}jlreq-audit: REJECT unrelated\n")
+        ));
+        assert!(!rejected(Some(1), &errors.replace("REJECT", "ACCEPT")));
+    }
+}
