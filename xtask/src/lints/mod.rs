@@ -269,7 +269,10 @@ mod tests {
     use crate::process;
     use crate::write::Scratch;
 
+    #[track_caller]
     fn check_clippy(source: &str, diagnostic: Option<&str>) {
+        let caller = std::panic::Location::caller();
+        let label = format!("clippy-policy-{}-{}", caller.line(), caller.column());
         let root = crate::shared::workspace_root().expect("workspace root");
         for (manifest, scope) in [("Cargo.toml", "workspace."), ("fuzz/Cargo.toml", "")] {
             let text = fs::read_to_string(root.join(manifest)).expect("workspace lint table");
@@ -283,11 +286,8 @@ mod tests {
                 "[workspace]\n[package]\nname = \"lint-check\"\nversion = \"0.0.0\"\n\
                  edition = \"2024\"\npublish = false\n[lints.clippy]{table}"
             );
-            let fixture = Scratch::new(
-                "clippy-policy",
-                &[("Cargo.toml", &package), ("src/lib.rs", source)],
-            )
-            .expect("Clippy fixture");
+            let fixture = Scratch::new(&label, &[("Cargo.toml", &package), ("src/lib.rs", source)])
+                .expect("Clippy fixture");
             let result = process::cargo(
                 fixture.path(),
                 &[
@@ -321,6 +321,20 @@ mod tests {
                 assert!(output.contains(message), "{manifest}: {output}");
             }
         }
+    }
+
+    #[test]
+    fn parallel_clippy_fixtures_keep_their_own_diagnostics() {
+        std::thread::scope(|scope| {
+            let checked = scope.spawn(|| {
+                check_clippy("#[must_use] pub const fn first() -> u8 { 1 }", None);
+            });
+            check_clippy(
+                "#[must_use] pub const fn first() -> u8 { unimplemented!() }",
+                Some("`unimplemented` should not be present"),
+            );
+            checked.join().expect("the valid source passes Clippy");
+        });
     }
 
     #[test]
