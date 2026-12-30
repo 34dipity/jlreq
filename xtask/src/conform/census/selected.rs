@@ -37,6 +37,11 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
         return Err(invalid(format!("unknown census kind {kind:?}")));
     }
     commands::recipe(&manifest.build)?;
+    let engines = [
+        format!("{}={}", SAMPLE.label, SAMPLE.executable),
+        format!("{}={}", manifest.label, manifest.executable),
+    ];
+    super::engines::parse(&engines)?;
     let directory = format!("{OUTPUT}/selected/{name}");
     let lease = write::Reservation::acquire(Path::new(&directory).join("running"))?;
     let requests = format!("{directory}/{kind}.requests.ndjson");
