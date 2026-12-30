@@ -13,8 +13,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use jlreq::{
-    BaseDirection, DocumentBuilder, FontLibrary, LayoutEngine, LayoutOptions, ParagraphStyle,
-    ResourceLimits, SpanStyle, TabAlignment, TabStop, Widow, WritingMode, replay,
+    DocumentBuilder, FontLibrary, LayoutEngine, LayoutOptions, ParagraphStyle, SpanStyle,
+    TabAlignment, TabStop, Widow, WritingMode, replay,
 };
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
@@ -22,7 +22,7 @@ use jlreq_core::{
     Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabStop as CoreTabStop,
 };
 
-use super::{flow_input, replay_input};
+use super::{flow_input, layout_input, replay_input};
 use crate::bytes::byte_text;
 use crate::facade;
 use crate::lock::{self, Record};
@@ -267,41 +267,7 @@ fn composition(data: &[u8]) -> Result<Record, BehaviorError> {
 /// The options a high-level seed's first eight bytes select, or the refusal they meet.
 fn high_level_options(controls: &[u8], text: &str) -> Result<LayoutOptions, jlreq::LayoutError> {
     let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
-    let line_extent = match byte(0) % 5 {
-        0 => f32::NAN,
-        1 => f32::INFINITY,
-        2 => 0.0,
-        3 => 1.0,
-        _ => f32::from(byte(1)).mul_add(8.0, 16.0),
-    };
-    let font_size = match byte(2) % 4 {
-        0 => f32::NEG_INFINITY,
-        1 => 0.0,
-        2 => 1.0,
-        _ => f32::from(byte(3)).mul_add(0.25, 4.0),
-    };
-    let options = layout_options(line_extent, font_size)?
-        .with_writing_mode(if byte(4) & 1 == 0 {
-            WritingMode::HorizontalTb
-        } else {
-            WritingMode::VerticalRl
-        })
-        .with_base_direction(match byte(5) % 3 {
-            0 => BaseDirection::Auto,
-            1 => BaseDirection::LeftToRight,
-            _ => BaseDirection::RightToLeft,
-        })
-        .with_limits(
-            ResourceLimits::default()
-                .with_max_input_bytes(text.len().max(16 * 1024))
-                .with_max_fonts(4)
-                .with_max_font_bytes(2 * 1024 * 1024)
-                .with_max_paragraphs(512)
-                .with_max_runs(16 * 1024)
-                .with_max_glyphs(64 * 1024)
-                .with_max_constructs(512)
-                .with_max_core_operations(250_000),
-        );
+    let options = layout_input::options(controls, text.len())?;
     let options = match options
         .with_widow(if byte(6) & 1 == 0 {
             Widow::Allow
@@ -327,9 +293,7 @@ fn high_level_options(controls: &[u8], text: &str) -> Result<LayoutOptions, jlre
 /// `fuzz_targets/high_level_layout.rs`: the text laid out with the valid face, the typed document the harness builds from it laid out and written as a bundle, and the seed itself offered as a font.
 fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
     let mut record = Record::new();
-    let controls = data.get(..8).unwrap_or(data);
-    let body = data.get(controls.len()..).unwrap_or_default();
-    let text = byte_text(body.get(..body.len().min(16 * 1024)).unwrap_or_default());
+    let (controls, text) = layout_input::split(data);
     let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
     let options = match high_level_options(controls, &text) {
         Ok(options) => options,
