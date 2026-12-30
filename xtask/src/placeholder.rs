@@ -33,17 +33,25 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-/// Scan every core source and gather the findings.
-/// Takes no arguments.
-///
-/// The census is printed rather than returned because a gate reports what it examined, not only what it objected to: a scan that reached no files must not be readable as a scan that found nothing wrong.
 fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
-    let survey = survey()?;
+    check()
+}
+
+/// Inspect the core even when the repository contains no other Rust sources.
+pub(crate) fn check() -> io::Result<Vec<String>> {
+    report(survey()?)
+}
+
+fn report(survey: Survey) -> io::Result<Vec<String>> {
+    if survey.crates == 0 || survey.files == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the core lint check found no sources",
+        ));
+    }
     println!(
-        "{name}: examined {files} source file(s) in {crates} core crate(s)",
-        name = GATE.name,
-        files = survey.files,
-        crates = survey.crates
+        "lints: examined {} source file(s) in {} core crate(s)",
+        survey.files, survey.crates
     );
     Ok(survey.violations)
 }
@@ -580,6 +588,28 @@ mod tests {
     }
 
     #[test]
+    fn the_core_scan_must_read_sources_before_reporting_success() {
+        for (crates, files) in [(0, 0), (1, 0)] {
+            let empty = super::Survey {
+                crates,
+                files,
+                violations: Vec::new(),
+            };
+            let error = super::report(empty).expect_err("no sources");
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        }
+        let checked = super::Survey {
+            crates: 1,
+            files: 2,
+            violations: vec![String::from("unfinished function")],
+        };
+        assert_eq!(
+            super::report(checked).expect("two sources"),
+            ["unfinished function"]
+        );
+    }
+
+    #[test]
     fn the_gate_reads_the_core_and_finds_nothing_to_object_to() {
         let survey = survey().expect("the workspace manifest and sources are readable");
         assert!(survey.crates > 0, "the core has crates to examine");
@@ -589,7 +619,7 @@ mod tests {
         );
         assert!(
             survey.violations.is_empty(),
-            "run `cargo run -p xtask -- placeholder`: {violations:?}",
+            "run `just lints`: {violations:?}",
             violations = survey.violations
         );
     }
