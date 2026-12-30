@@ -535,6 +535,18 @@ fn is_word(value: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || "-_./".contains(character))
 }
 
+fn valid_argument(key: &str, value: &str) -> bool {
+    if !is_word(value) || value.starts_with('-') {
+        return false;
+    }
+    if matches!(key, "executable" | "reads_site" | "cross_check_site") {
+        return value
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".."));
+    }
+    !value.contains('/') && !matches!(value, "." | "..")
+}
+
 /// Read one manifest, and hold what it states to the directory it is in and the tree around it.
 fn manifest(
     relative: &str,
@@ -575,10 +587,9 @@ fn manifest(
     let cross_checks = cross_check_locales(&entries, reads, relative, &mut problems);
     for key in SHELL_FIELDS {
         let value = text(key);
-        if !is_word(&value) {
+        if !valid_argument(key, &value) {
             problems.push(format!(
-                "{relative}: `{key}` is `{value}`; a recipe, a command or a path here is \
-                 letters, digits and `-_./`, because a recipe hands it to the shell unquoted"
+                "{relative}: `{key}` is `{value}`; expected a command name or a path inside the repository"
             ));
         }
     }
@@ -1331,6 +1342,27 @@ mod tests {
              gate = \"{name}-gate\"\ncensus = \"census-{name}\"\n\
              executable = \"target/{name}/engine\"\nverification_stage = \"ci\"\n"
         )
+    }
+
+    #[test]
+    fn manifest_commands_cannot_select_options_or_leave_the_tree() {
+        let source = well_formed("ocaml", "OCaml", "en", "[\"ja\"]");
+        let tracked = ["engines/ocaml/build", "engines/ocaml/test"]
+            .into_iter()
+            .collect();
+        let read = |text: &str| manifest("engines/ocaml/engine.toml", "ocaml", text, &tracked);
+        read(&source).expect("the unmodified manifest is valid");
+        for (field, value) in [
+            ("ocaml-gate", "--summary"),
+            ("ocaml-build", "-n"),
+            ("ocamlc", "../compiler"),
+            ("target/ocaml/engine", "/bin/another-engine"),
+            ("target/ocaml/engine", "target/../elsewhere"),
+        ] {
+            let input = source.replace(field, value);
+            assert_ne!(input, source);
+            assert!(read(&input).is_err());
+        }
     }
 
     #[test]
