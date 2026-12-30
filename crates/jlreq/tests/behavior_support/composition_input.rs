@@ -3,6 +3,8 @@
 
 //! Paragraph input, search limits and trace size shared by the harness and the behavior lock.
 
+#[cfg(test)]
+use jlreq_core::{Break, TabAlignment, TabStop};
 use jlreq_core::{
     Cluster, CompositionLimits, Construct, Frame, InputError, Ruby, RubyKind, RubyRun, ShapedText,
     Size, Style,
@@ -114,6 +116,39 @@ pub(crate) fn shaped(data: &[u8]) -> Result<(ShapedText, usize), InputError> {
     Ok((text, base_end))
 }
 
+#[cfg(test)]
+pub(crate) fn breaks(source: &str, data: &[u8]) -> Vec<Break> {
+    if byte(data, 5) & 1 != 0 {
+        return Vec::new();
+    }
+    source
+        .char_indices()
+        .skip(1)
+        .map(|(offset, _)| {
+            if byte(data, offset).is_multiple_of(17) {
+                Break::mandatory(offset)
+            } else if byte(data, offset) & 1 == 0 {
+                Break::allowed(offset)
+            } else {
+                Break::discretionary(offset)
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn tab(source: &str) -> Result<Option<TabStop>, InputError> {
+    source
+        .contains('\t')
+        .then(|| {
+            TabStop::new(
+                jlreq_core::InlineExtent::from_units(2_000),
+                TabAlignment::Character('.'),
+            )
+        })
+        .transpose()
+}
+
 #[test]
 fn the_controls_repeat_from_the_first_byte() {
     let data = [1, 42, 3];
@@ -145,4 +180,24 @@ fn the_first_cluster_keeps_its_byte_range_and_maximum_advance() {
     assert_eq!(text.frame(), Frame::Proportional);
     let (bytes, escaped_end) = shaped(&[2, 255]).expect("invalid UTF-8 is escaped");
     assert_eq!((bytes.source(), escaped_end), ("\u{10ffff}02ff", 4));
+}
+
+#[test]
+fn breaks_follow_byte_offsets_and_a_tab_uses_the_character_stop() {
+    let data = [0, 0, 0, 17, 2, 0, 3];
+    let source = "木a\tbx";
+    assert_eq!(
+        breaks(source, &data),
+        [
+            Break::mandatory(3),
+            Break::allowed(4),
+            Break::mandatory(5),
+            Break::discretionary(6)
+        ]
+    );
+    assert_eq!(breaks(source, &[1]), []);
+    let stop = tab(source).expect("valid stop").expect("tab");
+    assert_eq!(stop.position().units(), 2_000);
+    assert_eq!(stop.alignment(), TabAlignment::Character('.'));
+    assert_eq!(tab("木").expect("no tab"), None);
 }

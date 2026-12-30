@@ -12,11 +12,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, TabAlignment, Widow, WritingMode, replay};
+use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, Widow, WritingMode, replay};
 use jlreq_core::trace::{Categories, Trace};
-use jlreq_core::{
-    Alignment, Break, Composer, CompositionLimits, InputError, Paragraph, TabStop as CoreTabStop,
-};
+use jlreq_core::{Alignment, Composer, CompositionLimits, InputError, Paragraph};
 
 use super::composition_input::byte;
 use super::{composition_input, flow_input, layout_input, replay_input};
@@ -81,16 +79,9 @@ fn input_error(record: &mut Record, error: &InputError) {
 fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, InputError> {
     let (text, base_end) = composition_input::shaped(data)?;
     let source = text.source();
-    let breaks = composition_breaks(source, data);
+    let breaks = composition_input::breaks(source, data);
     let constructs = composition_input::structure(data, base_end)?;
-    let tabs = if source.contains('\t') {
-        vec![CoreTabStop::new(
-            jlreq_core::InlineExtent::from_units(2_000),
-            TabAlignment::Character('.'),
-        )?]
-    } else {
-        Vec::new()
-    };
+    let tabs = composition_input::tab(source)?;
     Ok(Paragraph::builder(
         text,
         jlreq_core::InlineExtent::from_units(match byte(data, 7) % 4 {
@@ -119,25 +110,6 @@ fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, I
         WritingMode::VerticalRl
     })
     .build())
-}
-
-fn composition_breaks(source: &str, data: &[u8]) -> Vec<Break> {
-    if byte(data, 5) & 1 != 0 {
-        return Vec::new();
-    }
-    source
-        .char_indices()
-        .skip(1)
-        .map(|(offset, _)| {
-            if byte(data, offset).is_multiple_of(17) {
-                Break::mandatory(offset)
-            } else if byte(data, offset) & 1 == 0 {
-                Break::allowed(offset)
-            } else {
-                Break::discretionary(offset)
-            }
-        })
-        .collect()
 }
 
 /// `fuzz_targets/composition.rs`: one paragraph composed under the seed's limits and profile, and its full trace when it is small enough for the harness to take one.
