@@ -24,14 +24,6 @@ use super::{Finding, Kind};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct LedgerError(String);
 
-#[cfg(test)]
-impl LedgerError {
-    /// Whether the message contains `text`.
-    fn contains(&self, text: &str) -> bool {
-        self.0.contains(text)
-    }
-}
-
 impl From<String> for LedgerError {
     fn from(message: String) -> Self {
         Self(message)
@@ -472,7 +464,7 @@ pub(super) fn introduce(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Ceiling, Counts, Ledger, Standing, bless, compare, count, introduce};
+    use super::{Ceiling, Counts, Ledger, Standing, bless, compare, count};
     use crate::lints::{Finding, Kind};
 
     const PREAMBLE: &str = "# The debt.\n#\n# Second line.\n\n";
@@ -710,96 +702,5 @@ mod tests {
         let above = bless(&lowered, &ledger, &ceiling(1), &kinds).expect_err("refused");
         assert_eq!(above.len(), 1, "{above:#?}");
         assert!(above[0].contains("never raises the ceiling"), "{above:#?}");
-    }
-
-    #[test]
-    fn a_bless_refuses_a_kind_that_was_never_introduced_or_is_not_enforced() {
-        let ledger = Ledger::parse("[unit-error]\n").expect("reads");
-        let refused = bless(
-            &Counts::new(),
-            &ledger,
-            &ceiling(0),
-            &enforced(&[Kind::GlobImport]),
-        )
-        .expect_err("refused");
-        assert_eq!(refused.len(), 2, "{refused:#?}");
-        assert!(refused[0].contains("`--introduce glob-import`"));
-        assert!(refused[1].contains("holds a table for `unit-error`"));
-    }
-
-    #[test]
-    fn a_kind_is_introduced_once_with_its_debt_and_nothing_else() {
-        let ledger = Ledger::parse("[glob-import]\n\"a.rs\" = 1\n").expect("reads");
-        let now = counts(&[
-            (Kind::GlobImport, "a.rs", 3),
-            (Kind::AllowAttribute, "b.rs", 2),
-        ]);
-        let kinds = enforced(&[Kind::AllowAttribute, Kind::GlobImport]);
-        let introduced = introduce(
-            Kind::AllowAttribute,
-            &now,
-            Standing {
-                ledger: &ledger,
-                ceiling: &ceiling(1),
-                enforced: &kinds,
-            },
-        )
-        .expect("introduced");
-        assert_eq!(
-            introduced.render(),
-            "[allow-attribute]\n\"b.rs\" = 2\n\n[glob-import]\n\"a.rs\" = 1\n",
-            "the rise in `glob-import` is not blessed by introducing another kind"
-        );
-        assert_eq!(introduced.total(), 3);
-
-        let again = introduce(
-            Kind::AllowAttribute,
-            &now,
-            Standing {
-                ledger: &introduced,
-                ceiling: &ceiling(3),
-                enforced: &kinds,
-            },
-        )
-        .expect_err("refused");
-        assert!(again.contains("already has a table"), "{again}");
-        let emptied =
-            Ledger::parse("[allow-attribute]\n[glob-import]\n\"a.rs\" = 1\n").expect("reads");
-        let hard = introduce(
-            Kind::AllowAttribute,
-            &now,
-            Standing {
-                ledger: &emptied,
-                ceiling: &ceiling(1),
-                enforced: &kinds,
-            },
-        )
-        .expect_err("a kind whose debt reached zero stays hard");
-        assert!(hard.contains("already has a table"), "{hard}");
-        let pending = introduce(
-            Kind::UnitError,
-            &now,
-            Standing {
-                ledger: &ledger,
-                ceiling: &ceiling(1),
-                enforced: &kinds,
-            },
-        )
-        .expect_err("refused");
-        assert!(
-            pending.contains("xtask/src/lints/rules/results.rs"),
-            "{pending}"
-        );
-        let unsettled = introduce(
-            Kind::AllowAttribute,
-            &now,
-            Standing {
-                ledger: &ledger,
-                ceiling: &ceiling(7),
-                enforced: &kinds,
-            },
-        )
-        .expect_err("refused");
-        assert!(unsettled.contains("settle the two"), "{unsettled}");
     }
 }

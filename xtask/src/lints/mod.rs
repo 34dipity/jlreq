@@ -518,6 +518,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn each_glob_keeps_its_own_location() {
+        let source = "use std::io::*;\n\nuse std::fs::*;\n";
+        let scan = scan_source(Path::new("."), "k/src/lib.rs", source).expect("scan");
+        let positions: Vec<_> = scan
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == Kind::GlobImport)
+            .map(|finding| (finding.file.as_str(), finding.line))
+            .collect();
+        assert_eq!(positions, [("k/src/lib.rs", 1), ("k/src/lib.rs", 3)]);
+        assert!(scan.refusals.is_empty());
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
