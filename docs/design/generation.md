@@ -53,14 +53,16 @@ spec/
     ...                      through table6
   upstream/                  gitignored; the PDFs, if a developer fetched them
 crates/jlreq-core/src/generated/*.rs  committed output of stage 2
-crates/jlreq/src/generated/ideograph.rs  the same Unicode ranges for drawing
 data/manifest.toml           SHA-256 of every file the pipeline reads or writes
 docs/decisions/*.md          this project's published readings of silences
 ```
 
 The core uses Appendix A membership, compatibility folding, ideograph and script ranges, and Tables 1 through 6.
-The `jlreq` crate uses the same `Unified_Ideograph` ranges to decide when to repeat the preceding character under B.2 note 14.
-Both crates keep the generated ranges private.
+`jlreq_core::is_unified_ideograph` looks up a single scalar value in the private `Unified_Ideograph` table.
+The drawing code in `jlreq` calls the predicate to decide whether to repeat the preceding character under B.2 note 14.
+It also checks that the preceding text forms one grapheme cluster.
+A variation selector can follow the base character in the same cluster.
+Two adjacent ideographs form separate clusters.
 Rule and policy inventories remain derived TSV inputs for repository gates; internal runtime rule identifiers are deliberately not generated into the public library.
 
 Note the filename hazard, which is recorded rather than absorbed: the PDF for Table 1 is `table_en2.pdf`, off by one, and the HTML legend anchors are off by one in the same direction — `legend_of_table_2` renders "B.1 Legend of Table 1".
