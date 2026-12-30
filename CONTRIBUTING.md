@@ -161,12 +161,9 @@ including the facade's dependencies — which is where the only `unsafe` in the 
 and `just miri-check` interprets selected core and SFNT tests while `just miri` runs the broader audit.
 What a `-Zsanitizer` run of the test suite could find that those cannot is undefined behavior in code that line makes impossible to write.
 
-`just panics` holds the budget of panicking indexes and slices.
-The lint that finds them, `clippy::indexing_slicing`, is deliberately **not** in force: every one of the sites in the layout core is bounded by construction — a line's own cluster range indexing that line's own cluster vector — and rewriting each as `.get(i)` with a fallback would replace a loud failure with a quiet one, putting a default value where a cluster belongs and producing a wrong layout that no diagnostic reports.
-That trade is worth making one site at a time and not by flipping a lint.
-So the count is written down in `docs/panic-sites.toml` instead, per file, and the next site fails the build.
-A count may fall freely; a rise is a new way for this library to abort somebody's renderer, and the commit message has to say why it cannot.
-The final lint regime `just strict-clippy` lints under ([Lints](#lints)) does deny it, and counts its sites in the shadow until the last one is gone.
+Production code forbids unchecked indexing and slicing through `clippy::indexing_slicing`.
+Use a checked lookup or a pattern match and handle a missing element.
+Test code may index its fixtures directly.
 
 `crates/jlreq/tests/workload.rs` is the performance gate, and it holds counts rather than times: every break pair the search weighed, every shaping run, every boundary Table 1 answered, taken from the decision trace and therefore a function of the input and the code alone — the same figure on every machine, in debug and in release.
 A change that makes the library do more work fails it on the next push, which is the regression a median on a loaded CI runner cannot see.
@@ -262,18 +259,15 @@ Configuration and accepted outcomes belong in [`.rust-mutants.toml`](.rust-mutan
 
 ## Lints
 
-`just lint` runs Clippy over every target, with and without default features and with warnings denied, under the lint table in force: `[workspace.lints]` in `Cargo.toml`, the root `clippy.toml`, and the lint attributes of the facade's and the core's crate roots.
-It then runs `just strict-clippy`, which lints the workspace again under the regime those tables are moving to, [`xtask/strict/lints.toml`](xtask/strict/lints.toml) and [`xtask/strict/clippy.toml`](xtask/strict/clippy.toml), without enforcing it.
-Every finding of the final regime is counted by file and by lint in `docs/strictness/clippy.toml`, whose total is `xtask/ceilings/clippy.txt`, and a file that gains one fails the gate.
-A setting leaves the shadow in the change that clears its last finding: once nothing it governs is counted, the gate fails until `Cargo.toml`, `clippy.toml` or the crate root holds it.
-`cargo run -p xtask -- strict-clippy --bless` records a fall, and code that moved between files with its findings, and refuses a rise; `--files <path>...` lists every finding in the paths a change owns, and a toolchain bump reseeds the ledger the way [`xtask/src/strict.rs`](xtask/src/strict.rs) describes.
+`just lint` runs Clippy on all targets with all features and again without default features.
+Both passes treat warnings as errors.
+The root `Cargo.toml` sets the lint levels and `clippy.toml` configures the checks.
 
-`just lints` refuses the Rust shapes no lint table can name — an `allow`, a glob import, an error that is a `String`, a catch-all over an enum this repository declares, and the rest [docs/design/strictness.md](docs/design/strictness.md) catalogues — and holds every tracked Rust file to parsing and to being compiled by some target.
-The debt each enforced kind still has is counted file by file in `docs/strictness/lints.toml`, whose total is `xtask/ceilings/lints.txt`.
-`cargo run -p xtask -- lints --bless` only lowers, and `--introduce <kind>` records a kind's debt once, in the change that enforces it.
-Debt in that ledger and in the comment ledger below moves between files only by hand: a change that moves or renames code carrying it moves the rows with it, leaves the total and the ceiling as they were, and says so in its commit message.
+`just lints` checks the [repository rules](docs/design/strictness.md).
+Each diagnostic names the source, the line, and a remedy.
+Run `cargo run -p xtask -- lints --list` to print every finding.
 
-`fuzz/` is a workspace of its own, so neither table reaches it.
+The `fuzz/` workspace has its own lint table.
 `fuzz/Cargo.toml` repeats the root lint table as its own `[lints]`, [`xtask/tests/fuzz.rs`](xtask/tests/fuzz.rs) fails when the two differ, and `just fuzz-clippy` holds every harness to that table with warnings denied, under the release `rust-toolchain.toml` pins rather than the nightly the harnesses are fuzzed with.
 
 ## Comments
@@ -282,12 +276,8 @@ Source code carries its SPDX header, its documentation and the directives a tool
 What a comment would say belongs in a name, in the documentation of what it is about, in the message of an assertion, or in [docs/decisions/](docs/decisions/README.md); commented-out code and notes of work to do are deleted.
 [docs/design/comments.md](docs/design/comments.md) gives what each language keeps — `///` and `//!` in Rust, `(** *)` in OCaml, a `;;;` block right before a top-level form in Racket, Haddock in Haskell, `/--` and `/-!` in Lean — and how each syntax writes the SPDX header.
 
-`just comments` holds the policy, and it is a ratchet, because the tree does not keep it yet.
-The comments already there are counted file by file in `docs/comment-debt.toml`, whose total is `xtask/ceilings/comment-debt.txt`.
-A new comment fails the gate.
-A count may fall without touching either file while the file still holds a counted comment; the change that removes its last one also drops its row.
-`cargo run -p xtask -- comments --bless` only lowers: it writes the lower counts and drops the rows that budget nothing, and it refuses a count above its row, a file with no row, and a total above the ceiling.
-`engines/haskell/` and `proofs/` never have a row.
+`just comments` reports every refused line and every source its lexer cannot read.
+Fix each diagnostic and rerun the check.
 
 ## Code and comments are in English
 

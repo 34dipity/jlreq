@@ -187,15 +187,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the commands.
 - `purity`: every crate declares only its ordinary or development-only [crate graph](docs/design/api-spine.md#crate-graph) dependencies; `jlreq-core` admits none, while `xtask` admits `proc-macro2`, `sha2`, and `syn` ordinarily and `quote` only for development ([ADR 0044](docs/adr/0044-development-only-ast-printing.md)).
   The core has no `std`, I/O, fonts, or floating point, and names Kani only in its `cfg(kani)` harness modules.
 - `api` and `semver`: the facade and core 0.1.x exports match `docs/public-api.toml`; later patches compare both public libraries to the registry.
-- `direction` and `placeholder`: core modules follow the declared graph and contain no unfinished body or lint suppression.
+- `direction` checks the core module graph.
 - `derive`, `generate`, and `attest`: specification data and generated core tables are reproducible and provenance-bound.
 - `conform`: protocol schema, cases, inventory, and specification identifiers agree.
 - `vocabulary`: every Japanese term is spelled as the specification spells it, and every coinage is declared ([docs/vocabulary.toml](docs/vocabulary.toml)).
-- `lint` and `strict-clippy`: Clippy runs under the lint table in force with warnings denied, and then under the final regime in `xtask/strict/` without enforcing it, counting every finding by file and lint into `docs/strictness/clippy.toml`, where a count only falls.
-  A setting with nothing counted against it any more has to be in force, so a lint is promoted in the change that clears its last finding ([strictness.md](docs/design/strictness.md#the-lint-tables)).
-- `lints`: every tracked Rust file parses and some target compiles it, and the shapes a lint table cannot name are refused kind by kind, with the debt of each enforced kind held to `docs/strictness/lints.toml` ([strictness.md](docs/design/strictness.md)).
-- `comments`: a source file in any language the repository writes carries its documentation, its SPDX header and the directives a tool reads, and no other comment, with the comments already there counted in `docs/comment-debt.toml` ([comments.md](docs/design/comments.md)).
-- `panics`: the panicking indexes and slices of each file are counted in `docs/panic-sites.toml`, and a file that gains one fails.
+- `lint` runs Clippy with warnings as errors and forbids unchecked indexing and slicing in production.
+- `lints` checks Cargo target membership, parses Rust sources, and enforces the [strictness rules](docs/design/strictness.md).
+  It also rejects unfinished code and lint suppression in the core.
+- `comments` reports unreadable sources and each comment that violates the [source policy](docs/design/comments.md).
 - `coverage` and fuzzing: each handwritten product, and `xtask`, stays above its coverage floor, and the fuzz harnesses exercise all three products; `fuzz-clippy` holds the harnesses to the root lint table, which `fuzz/Cargo.toml` repeats and `xtask/tests/fuzz.rs` compares.
 - `verify`, `examples`, `no-std`, `wasm`, and `wasm-run`: every layout the workspace builds is sound and the behavior lock holds, every documentation example compiles and runs, and the core builds for a bare-metal target and for the browser and passes its whole suite inside a WebAssembly sandbox.
 - `kani`: every `#[kani::proof]` harness in a `cfg(kani)` `kani_laws.rs` module is proved under the pinned Kani, and its report is held to the source: every harness succeeded, every labeled assertion was reached, every cover was satisfied, and no loop ran past its bound (`xtask/src/kani.rs`).
