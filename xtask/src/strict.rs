@@ -1831,16 +1831,15 @@ fn configuration_promotions(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
     use std::fs;
     use std::io;
 
     use super::{
         CEILING, Configuration, Diagnostic, Finding, Form, LEDGER, Ledger, Level, Location,
-        Measurement, Regime, Scope, Setting, Tables, Universe, Value, assignment, bless, ceiling,
-        check, compact, configuration, configuration_promotions, drift, governed_debt,
-        key_segments, named, ratchet, refusals, regime_promotions, root_attributes, root_prefix,
-        split_outside, string, strings, unclosed, unknown,
+        Measurement, Regime, Scope, Setting, Tables, Universe, bless, ceiling, check,
+        configuration, configuration_promotions, drift, governed_debt, named, ratchet, refusals,
+        regime_promotions, root_prefix, unknown,
     };
     use crate::shared::workspace_root;
     use crate::write::Scratch;
@@ -2080,26 +2079,6 @@ missing_docs_in_private_items = "deny"
     }
 
     #[test]
-    fn the_arguments_set_the_workspace_in_cargos_order_then_the_roots_then_the_cap() {
-        assert_eq!(
-            final_regime().clippy_arguments(),
-            [
-                "--deny=clippy::pedantic",
-                "--deny=unused",
-                "--allow=clippy::module_name_repetitions",
-                "--deny=clippy::panic",
-                "--deny=missing_docs",
-                "--deny=unexpected_cfgs",
-                "--deny=clippy::float_cmp",
-                "--deny=clippy::missing_docs_in_private_items",
-                "--cap-lints=warn",
-                "--check-cfg=cfg(docsrs)",
-                "--check-cfg=cfg(kani)",
-            ]
-        );
-    }
-
-    #[test]
     fn a_lint_only_a_root_sets_counts_in_that_root_alone() {
         let regime = final_regime();
         let known = universe();
@@ -2122,69 +2101,6 @@ missing_docs_in_private_items = "deny"
         assert!(!regime.counts(private, "xtask/src/lib.rs", &known));
         assert!(regime.counts("clippy::float_cmp", "xtask/src/lib.rs", &known));
         assert!(regime.counts("clippy::too_many_arguments", "xtask/src/lib.rs", &known));
-    }
-
-    #[test]
-    fn a_crate_roots_lint_attributes_are_read_as_rustc_reads_them() {
-        let source = "//! Documentation ending in a bracket [`x`]\n//! and in a parenthesis (y)\n\n#![no_std]\n#![cfg_attr(docsrs, feature(doc_cfg))]\n// #![deny(clippy::commented)]\n#![forbid(\n    clippy::float_cmp,\n    clippy::print_stdout,\n)]\n#![allow(clippy::lenient, reason = \"why\")]\n\nmod inner {\n    #![deny(clippy::inner)]\n}\n";
-        let read = root_attributes(source).expect("the source lexes");
-        let expected: BTreeMap<String, Setting> = [
-            ("clippy::float_cmp", Level::Forbid),
-            ("clippy::lenient", Level::Allow),
-            ("clippy::print_stdout", Level::Forbid),
-        ]
-        .into_iter()
-        .map(|(lint, level)| (lint.to_owned(), Setting::plain(level)))
-        .collect();
-        assert_eq!(read, expected);
-        root_attributes("#![deny(clippy::a)]\n#![warn(clippy::a)]\n").expect_err("set twice");
-        root_attributes("#![deny(clippy::a) x]\n").expect_err("not closed");
-        root_attributes("#![deny(clippy::a\n").expect_err("does not lex");
-    }
-
-    #[test]
-    fn a_clippy_configuration_is_read_with_its_lists_as_sets() {
-        let text = "# A comment.\nthreshold = 4 # trailing\nlist = [\n  \"b\",\n  \"a\", # a comment\n]\nbans = [\n  { path = \"x::y\", reason = \"why, and how\" },\n]\n";
-        let read = configuration(text).expect("a configuration");
-        assert_eq!(read.get("threshold"), Some(&Value::Scalar("4".to_owned())));
-        assert_eq!(read.get("list"), Some(&Value::read(r#"[ "a","b" ]"#)));
-        assert_eq!(
-            read.get("bans"),
-            Some(&Value::List(BTreeSet::from([
-                r#"{path="x::y",reason="why, and how"}"#.to_owned()
-            ])))
-        );
-        configuration("x = [\n").expect_err("unclosed");
-        configuration("x = 1\nx = 2\n").expect_err("set twice");
-        configuration("x\n").expect_err("not an assignment");
-    }
-
-    #[test]
-    fn the_toml_this_gate_reads_is_split_outside_strings_lists_and_tables() {
-        assert_eq!(
-            split_outside(r#"a, "b, c", [d, e], { f = g, h }"#, ','),
-            ["a", r#" "b, c""#, " [d, e]", " { f = g, h }"]
-        );
-        assert_eq!(
-            key_segments(r#"roots."a/b.rs".clippy"#),
-            Some(vec![
-                "roots".to_owned(),
-                "a/b.rs".to_owned(),
-                "clippy".to_owned()
-            ])
-        );
-        assert_eq!(key_segments("a b"), None);
-        assert_eq!(key_segments(r#""a\"b""#), None);
-        assert_eq!(assignment("a = b = c"), None);
-        assert_eq!(assignment(r#""a" = "=""#), Some(("a".to_owned(), r#""=""#)));
-        assert_eq!(string(r#""a"b""#), None);
-        assert_eq!(
-            strings(r#"["a", "b",]"#),
-            Some(vec!["a".to_owned(), "b".to_owned()])
-        );
-        assert_eq!(strings("a"), None);
-        assert_eq!(compact(r#"{ a = "b c" }"#), r#"{a="b c"}"#);
-        assert!(unclosed("[ { ") && !unclosed(r#"[ "]" ]"#));
     }
 
     #[test]

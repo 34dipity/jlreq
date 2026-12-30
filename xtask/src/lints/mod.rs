@@ -432,6 +432,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_slice_with_a_dynamic_bound_in_production_is_rejected() {
+        check_clippy(
+            "#[must_use] pub fn tail(data: &[u8], n: usize) -> &[u8] { &data[n..] }",
+            Some("slicing may panic"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
