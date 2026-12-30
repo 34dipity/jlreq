@@ -53,6 +53,35 @@ pub(crate) fn recipe(name: &str) -> io::Result<()> {
     Ok(())
 }
 
+fn installed(path: &OsStr, tool: &str) -> io::Result<bool> {
+    for dir in std::env::split_paths(path) {
+        let metadata = match fs::metadata(dir.join(tool)) {
+            Ok(metadata) => metadata,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue;
+            },
+            Err(error) => return Err(error),
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            if metadata.permissions().mode() & 0o111 == 0 {
+                continue;
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn available(args: &[String]) -> io::Result<Vec<String>> {
     if !args.is_empty() {
         return Err(io::Error::new(
@@ -68,7 +97,7 @@ fn available(args: &[String]) -> io::Result<Vec<String>> {
             verification_stage,
             ..
         } = manifest;
-        if std::env::split_paths(&path).any(|dir| dir.join(&toolchain).is_file()) {
+        if installed(&path, &toolchain)? {
             recipe(&gate)?;
         } else {
             println!(
@@ -77,4 +106,29 @@ fn available(args: &[String]) -> io::Result<Vec<String>> {
         }
     }
     Ok(Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::installed;
+    use crate::write::Scratch;
+
+    #[test]
+    fn only_executable_files_count_as_installed_tools() -> std::io::Result<()> {
+        let scratch = Scratch::new("tool-search", &[("probe", "data")])?;
+        let path = scratch.path().as_os_str();
+        assert!(!installed(path, "missing")?);
+        assert!(!installed(path, ".")?);
+        #[cfg(unix)]
+        assert!(!installed(path, "probe")?);
+        let exe = std::env::current_exe()?;
+        let search = std::env::join_paths([scratch.path(), exe.parent().expect("test directory")])
+            .expect("search path");
+        let tool = exe
+            .file_name()
+            .and_then(|s| s.to_str())
+            .expect("test binary");
+        assert!(installed(&search, tool)?);
+        Ok(())
+    }
 }
