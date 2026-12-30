@@ -49,9 +49,6 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-/// Where the debt is counted, file by file.
-const LEDGER: &str = "docs/comment-debt.toml";
-
 /// The file names this gate reads, as git pathspecs.
 const PATHSPECS: [&str; 7] = ["*.rs", "*.ml", "*.mli", "*.rkt", "*.hs", "*.lean", "*.sh"];
 
@@ -382,102 +379,22 @@ fn census(root: &Path) -> io::Result<Census> {
     Ok(census)
 }
 
-/// Report the reasons to reject a request for comment exceptions.
-fn bless(measured: &BTreeMap<String, usize>, recorded: &BTreeMap<String, usize>) -> Vec<String> {
-    let mut refusals = Vec::new();
-    for (path, count) in measured {
-        match recorded.get(path) {
-            Some(budget) if count <= budget => {},
-            Some(budget) => refusals.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, above the {budget} its row in {LEDGER} allows; --bless only lowers a row, so delete the comments that raised it"
-            )),
-            None => refusals.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, and {LEDGER} has no row for it; --bless writes no new row, so delete the comments"
-            )),
-        }
-    }
-    refusals.push(String::from("comments: removed `--bless`"));
-    refusals
-}
-
-/// Read the ledger's rows, and say what in it is not a row this gate can read.
-///
-/// A line written any other way is a finding rather than a line passed over, because a row the reader skipped is a budget the gate would never hold.
-fn read_ledger(text: &str) -> (BTreeMap<String, usize>, Vec<String>) {
-    let mut rows = BTreeMap::new();
-    let mut problems = Vec::new();
-    let mut inside = false;
-    for (number, line) in (1_usize..).zip(text.lines()) {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line == "[files]" && !inside {
-            inside = true;
-            continue;
-        }
-        let row = line.split_once('=').and_then(|(key, count)| {
-            Some((
-                shared::basic_string(key.trim())?,
-                match count.trim().parse::<usize>() {
-                    Ok(count) => count,
-                    Err(_) => return None,
-                },
-            ))
-        });
-        match row {
-            Some((path, count)) if inside => {
-                if rows.insert(path.to_owned(), count).is_some() {
-                    problems.push(format!("{LEDGER}:{number}: a second row for {path}"));
-                }
-            },
-            _ => problems.push(format!(
-                "{LEDGER}:{number}: `{line}` is not a `\"path\" = count` row under one [files] table"
-            )),
-        }
-    }
-    (rows, problems)
-}
-
 /// Scan comments in every supported source language.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
-    let bless_asked = match arguments {
-        [] => false,
-        [flag] if flag == "--bless" => true,
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{NAME}: expected no argument or `--bless`, got {arguments:?}"),
-            ));
-        },
-    };
+    if !arguments.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{NAME}: expected no arguments, got {arguments:?}"),
+        ));
+    }
     let root = shared::workspace_root()?;
     let census = census(&root)?;
-    let ledger_path = root.join(LEDGER);
-    let (recorded, problems) =
-        if fs::metadata(&ledger_path).is_ok_and(|metadata| metadata.is_file()) {
-            read_ledger(&fs::read_to_string(&ledger_path)?)
-        } else {
-            (BTreeMap::new(), Vec::new())
-        };
     println!(
         "{NAME}: {total} line(s) of refused comments in {files} source file(s): {languages}",
         total = census.total(),
         files = census.debt.len(),
         languages = census.summary(),
     );
-    if bless_asked {
-        if !problems.is_empty() {
-            let mut refusals = problems;
-            refusals.push(format!(
-                "--bless writes nothing while {LEDGER} holds a line that is not a row"
-            ));
-            return Ok(refusals);
-        }
-        let mut refusals = census.violations();
-        refusals.extend(bless(&census.debt, &recorded));
-        return Ok(refusals);
-    }
     Ok(census.violations())
 }
 

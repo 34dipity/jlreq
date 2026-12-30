@@ -113,10 +113,12 @@ fn the_comments_gate_holds_over_this_tree() -> io::Result<()> {
 }
 
 #[test]
-fn the_comments_gate_takes_no_argument_but_bless() {
+fn the_comments_gate_takes_no_arguments() {
     let gate = xtask::gate("comments").expect("the comments gate");
-    let refused = (gate.run)(&[String::from("--frobnicate")]);
-    assert!(refused.is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput));
+    for option in ["--frobnicate", "--bless"] {
+        let refused = (gate.run)(&[String::from(option)]);
+        assert!(refused.is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput));
+    }
 }
 
 #[test]
