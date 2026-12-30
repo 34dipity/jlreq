@@ -562,6 +562,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_prelude_does_not_hide_an_unrelated_import() {
+        let scan = scan_source(
+            Path::new("."),
+            "k/src/lib.rs",
+            "use std::io::prelude::*;\nuse std::io::*;",
+        )
+        .expect("scan");
+        assert_eq!(scan.findings.len(), 1);
+        let hit = scan.findings.first().expect("ordinary glob");
+        assert_eq!((hit.kind, hit.line), (Kind::GlobImport, 2));
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
