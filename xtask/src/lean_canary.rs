@@ -38,6 +38,18 @@ fn rejected(code: Option<i32>, errors: &str) -> bool {
         && reasons.into_iter().any(compiled)
 }
 
+fn require_module(path: &Path) -> io::Result<()> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))?;
+    if metadata.is_file() && metadata.len() > 0 {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("expected a nonempty module at {}", path.display()),
+    ))
+}
+
 fn build(directory: &Path, target: &str) -> io::Result<()> {
     let status = command(OsStr::new("lake"), &["build", target].map(OsStr::new))
         .current_dir(directory)
@@ -62,13 +74,9 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
     let proofs = root.join("proofs/lean");
     let output = root.join("target/lean-canary");
     let imports = output.join("lib/lean");
-    if !canary.join("Canary.lean").is_file() {
-        return Err(io::Error::other("missing Canary.lean"));
-    }
+    require_module(&canary.join("Canary.lean"))?;
     build(&canary, "Canary")?;
-    if !imports.join("Canary.olean").is_file() {
-        return Err(io::Error::other("missing Canary.olean"));
-    }
+    require_module(&imports.join("Canary.olean"))?;
     build(&proofs, "jlreq-audit")?;
     let result = command(
         OsStr::new("lake"),
@@ -79,7 +87,7 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
     .output()?;
     write::file(&output.join("audit.tsv"), &result.stdout)?;
     write::file(&output.join("audit.err"), &result.stderr)?;
-    let errors = String::from_utf8_lossy(&result.stderr);
+    let errors = String::from_utf8(result.stderr).map_err(io::Error::other)?;
     eprint!("{errors}");
     if !rejected(result.status.code(), &errors) {
         return Err(io::Error::other(format!(
@@ -92,7 +100,21 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::rejected;
+    use super::{rejected, require_module};
+
+    #[test]
+    fn reject_missing_empty_and_non_file_modules() -> std::io::Result<()> {
+        let files =
+            crate::write::Scratch::new("lean-modules", &[("empty", ""), ("present", "module")])?;
+        let root = files.path();
+        let absent = require_module(&root.join("absent")).expect_err("absent");
+        assert_eq!(absent.kind(), std::io::ErrorKind::NotFound);
+        for path in [root.to_owned(), root.join("empty")] {
+            let error = require_module(&path).expect_err("invalid file");
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        }
+        require_module(&root.join("present"))
+    }
 
     #[test]
     fn require_every_reason_and_the_rejection_exit_status() {
