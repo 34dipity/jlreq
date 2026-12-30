@@ -453,6 +453,14 @@ mod tests {
         check_clippy("#[allow(dead_code)] fn unused() {}", Some("#[allow"));
     }
 
+    #[test]
+    fn a_lint_expectation_needs_a_reason() {
+        check_clippy(
+            "#[expect(clippy::unwrap_used)] pub fn read(x: Option<u8>) -> u8 { x.unwrap() }",
+            Some("`expect` attribute without specifying a reason"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }

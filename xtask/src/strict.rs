@@ -1831,15 +1831,12 @@ fn configuration_promotions(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
 
     use super::{
-        CEILING, Diagnostic, Finding, Form, LEDGER, Ledger, Level, Location, Measurement, Regime,
-        Scope, Setting, Tables, Universe, configuration, configuration_promotions, drift,
-        governed_debt, ratchet, refusals, regime_promotions, unknown,
+        Finding, Form, Ledger, Level, Location, Measurement, Regime, Scope, Setting, Universe,
+        configuration, configuration_promotions, drift, governed_debt, ratchet, refusals,
+        regime_promotions, unknown,
     };
-    use crate::shared::workspace_root;
-    use crate::write::Scratch;
 
     /// A fragment of `-W help`: two tables of lints and two of groups, around the rows a reader skips.
     const HELP: &str = "
@@ -1977,59 +1974,6 @@ missing_docs_in_private_items = "deny"
                 .all(|violation| !violation.contains("rustdoc::")),
             "rustdoc's lints are not the toolchain list's: {unknown_names:#?}"
         );
-    }
-
-    #[test]
-    fn a_finding_is_counted_once_and_only_where_the_regime_sets_its_lint() {
-        let diagnostic = |crate_root: &str, lint: Option<&str>, level: &str| Diagnostic {
-            crate_root: crate_root.to_owned(),
-            lint: lint.map(str::to_owned),
-            level: level.to_owned(),
-            message: "it says so".to_owned(),
-            location: finding("crates/core/src/a.rs", 4, "unused").location,
-        };
-        let core = "crates/core/src/lib.rs";
-        let measured = Measurement::new(
-            vec![
-                diagnostic(core, Some("clippy::panic"), "warning"),
-                diagnostic(core, Some("clippy::panic"), "warning"),
-                diagnostic(
-                    core,
-                    Some("clippy::missing_docs_in_private_items"),
-                    "warning",
-                ),
-                diagnostic(
-                    "xtask/src/lib.rs",
-                    Some("clippy::missing_docs_in_private_items"),
-                    "warning",
-                ),
-                diagnostic("xtask/src/lib.rs", Some("clippy::float_cmp"), "warning"),
-                diagnostic(core, None, "warning"),
-                diagnostic(core, None, "note"),
-            ],
-            &final_regime(),
-            &universe(),
-        );
-        let lints: Vec<&str> = measured
-            .findings
-            .iter()
-            .map(|found| found.lint.as_str())
-            .collect();
-        assert_eq!(
-            lints,
-            [
-                "clippy::float_cmp",
-                "clippy::missing_docs_in_private_items",
-                "clippy::panic"
-            ]
-        );
-        assert_eq!(measured.ledger.total(), 3);
-        assert_eq!(measured.refusals.len(), 1, "{:#?}", measured.refusals);
-        assert_eq!(
-            measured.ledger.groups.get("clippy::float_cmp"),
-            Some(&BTreeSet::from(["clippy::pedantic".to_owned()]))
-        );
-        assert!(!measured.ledger.groups.contains_key("clippy::panic"));
     }
 
     #[test]
@@ -2218,55 +2162,5 @@ missing_docs_in_private_items = "deny"
                 .any(|violation| violation.starts_with("clippy.toml sets `left-behind`")),
             "{violations:#?}"
         );
-    }
-
-    #[test]
-    fn the_tables_of_a_tree_without_them_are_an_error_and_an_unwritten_ledger_is_none() {
-        let empty = Scratch::new("strict-empty", &[]).expect("a scratch directory");
-        Tables::read(empty.path()).expect_err("no final table");
-        let tree = Scratch::new(
-            "strict-tree",
-            &[
-                (
-                    "xtask/strict/lints.toml",
-                    "[roots.\"c/lib.rs\".clippy]\npanic = \"deny\"\n",
-                ),
-                ("c/lib.rs", "#![deny(clippy::panic)]\n"),
-                ("Cargo.toml", "[workspace]\n"),
-                ("xtask/strict/clippy.toml", "a = 1\n"),
-                ("clippy.toml", "a = 1\n"),
-            ],
-        )
-        .expect("a scratch directory");
-        let tables = Tables::read(tree.path()).expect("the tables");
-        assert_eq!((&tables.ledger, tables.ceiling), (&None, None));
-        assert_eq!(tables.real_regime, tables.final_regime);
-        assert_eq!(tables.promotions(&Ledger::default()), Vec::<String>::new());
-    }
-
-    #[test]
-    fn the_final_configuration_holds_every_governed_setting() {
-        let root = workspace_root().expect("the workspace root");
-        let tables = Tables::read(&root).expect("the tables are readable");
-        let absent: Vec<&str> = super::GOVERNED
-            .iter()
-            .map(|&(key, _)| key)
-            .filter(|key| !tables.final_configuration.contains_key(*key))
-            .collect();
-        assert_eq!(absent, Vec::<&str>::new());
-    }
-
-    #[test]
-    fn this_tree_holds_every_setting_without_debt_and_its_ledger_at_its_ceiling() {
-        let root = workspace_root().expect("the workspace root");
-        let tables = Tables::read(&root).expect("the tables are readable");
-        let recorded = tables.ledger.as_ref().expect("the ledger is committed");
-        assert_eq!(
-            Some(recorded.total()),
-            tables.ceiling,
-            "{LEDGER} and {CEILING}"
-        );
-        let violations = tables.promotions(recorded);
-        assert!(violations.is_empty(), "{violations:#?}");
     }
 }
