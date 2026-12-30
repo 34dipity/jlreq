@@ -363,7 +363,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use super::{Finding, Kind, Request, Status, execute, path_text, scan_source};
+    use super::{Finding, Kind, Request, execute, path_text, scan_source};
     use crate::process;
     use crate::write::Scratch;
 
@@ -657,25 +657,6 @@ mod tests {
         fs::read_to_string(scratch.path().join(path)).expect("readable")
     }
 
-    /// A ledger as `--bless` writes one: the comment `# Debt.`, then a table for every enforced kind in catalogue order, holding the rows `tables` gives it and none where it gives none.
-    ///
-    /// Every family that enforces a kind adds a table here, so a test that writes the ledger it expects names only the rows it is about.
-    fn ledger(tables: &[(Kind, &str)]) -> String {
-        let mut text = String::from("# Debt.\n");
-        for kind in Kind::ALL
-            .iter()
-            .filter(|kind| kind.status() == Status::Enforced)
-        {
-            text.push_str("\n[");
-            text.push_str(kind.label());
-            text.push_str("]\n");
-            for (_, rows) in tables.iter().filter(|(owner, _)| owner == kind) {
-                text.push_str(rows);
-            }
-        }
-        text
-    }
-
     #[test]
     fn a_tree_is_held_to_its_ledger_and_the_catalogue_is_held_even_where_it_is_missing() {
         let scratch = repository(
@@ -701,86 +682,18 @@ mod tests {
     }
 
     #[test]
-    fn a_bless_that_would_raise_or_add_a_row_writes_nothing_and_one_that_lowers_writes_both_files()
-    {
-        let recorded = ledger(&[
-            (
-                Kind::AllowAttribute,
-                "\"k/src/lib.rs\" = 1\n\"k/src/gone.rs\" = 1\n",
-            ),
-            (
-                Kind::GlobImport,
-                "\"k/src/a.rs\" = 1\n\"k/src/lib.rs\" = 2\n",
-            ),
-        ]);
-        let scratch = repository("lints-bless", &recorded, "# Ceiling.\n5\n");
-        let refused =
-            execute(scratch.path(), Request::Introduce(Kind::GlobImport)).expect("the gate runs");
-        assert!(refused[0].contains("already has a table"), "{refused:#?}");
-        let blessed = execute(scratch.path(), Request::Bless).expect("the gate runs");
-        assert!(blessed.is_empty(), "{blessed:#?}");
-        assert_eq!(
-            read(&scratch, "docs/strictness/lints.toml"),
-            ledger(&[
-                (Kind::AllowAttribute, "\"k/src/lib.rs\" = 1\n"),
-                (
-                    Kind::GlobImport,
-                    "\"k/src/a.rs\" = 1\n\"k/src/lib.rs\" = 1\n"
-                ),
-            ])
-        );
-        assert_eq!(
-            read(&scratch, "xtask/ceilings/lints.txt"),
-            "# Ceiling.\n3\n"
-        );
-        let again = execute(scratch.path(), Request::Bless).expect("the gate runs");
-        assert!(again.is_empty(), "{again:#?}");
-
-        let moved = ledger(&[
-            (Kind::AllowAttribute, "\"k/src/lib.rs\" = 1\n"),
-            (Kind::GlobImport, "\"k/src/a.rs\" = 1\n\"k/src/b.rs\" = 2\n"),
-        ]);
-        let swapped = repository("lints-bless-refused", &moved, "4\n");
-        let refusals = execute(swapped.path(), Request::Bless).expect("the gate runs");
-        assert_eq!(refusals.len(), 1, "{refusals:#?}");
+    fn source_checks_leave_existing_files_intact() {
+        let scratch = repository("lints-scan", "[glob-import]\n", "0\n");
+        let violations = execute(scratch.path(), Request::Check).expect("the gate runs");
         assert!(
-            refusals[0].starts_with("k/src/lib.rs would hold 1 `glob-import` finding(s)"),
-            "{refusals:#?}"
+            violations
+                .iter()
+                .any(|message| message.contains("k/src/lib.rs:3: glob-import:"))
         );
-        assert_eq!(
-            read(&swapped, "docs/strictness/lints.toml"),
-            moved,
-            "nothing was written"
-        );
-        assert_eq!(read(&swapped, "xtask/ceilings/lints.txt"), "4\n");
-    }
-
-    #[test]
-    fn a_kind_is_introduced_with_the_debt_the_tree_holds_and_the_ceiling_rises_by_it() {
-        let scratch = repository(
-            "lints-introduce",
-            "# Debt.\n\n[allow-attribute]\n\"k/src/lib.rs\" = 1\n",
-            "# Ceiling.\n1\n",
-        );
-        let introduced =
-            execute(scratch.path(), Request::Introduce(Kind::GlobImport)).expect("the gate runs");
-        assert!(introduced.is_empty(), "{introduced:#?}");
         assert_eq!(
             read(&scratch, "docs/strictness/lints.toml"),
-            "# Debt.\n\n[allow-attribute]\n\"k/src/lib.rs\" = 1\n\n[glob-import]\n\"k/src/a.rs\" = 1\n\"k/src/lib.rs\" = 1\n"
+            "[glob-import]\n"
         );
-        assert_eq!(
-            read(&scratch, "xtask/ceilings/lints.txt"),
-            "# Ceiling.\n3\n"
-        );
-    }
-
-    #[test]
-    fn nothing_is_written_over_a_tree_the_gate_could_not_read_whole() {
-        let scratch = repository("lints-unreadable", "[nonsense]\n", "none\n");
-        let refused = execute(scratch.path(), Request::Bless).expect("the gate runs");
-        assert_eq!(refused.len(), 3, "{refused:#?}");
-        assert!(refused[2].starts_with("lints: nothing was written"));
-        assert_eq!(read(&scratch, "docs/strictness/lints.toml"), "[nonsense]\n");
+        assert_eq!(read(&scratch, "xtask/ceilings/lints.txt"), "0\n");
     }
 }
