@@ -5,8 +5,12 @@
 ```sh
 mise install            # toolchain and gate tooling
 mise run hooks          # install the git hooks
-mise exec -- just       # list the available commands
+mise x -- just
 ```
+
+`just --list` shows the development commands.
+You can still call individual checks by name, including `just test-ci` and `just lean-selftest-gate`.
+Use `just --show NAME` to inspect the commands and dependencies of any recipe.
 
 `mise install` installs Rust, GHC, Cabal, Racket, opam, and the project tools.
 For full verification, select an OCaml 5.5.0 switch with Dune and install the Racket collections listed in the [release workflow](.github/workflows/release-check.yml).
@@ -17,6 +21,8 @@ Run `just engines` to update the [engine inventory](docs/generated/engines.md) a
 The `repository` and `engines-check` recipes check the manifests and the generated inventory.
 The optional `just conform-engines` shortcut skips missing toolchains.
 Required checks call the individual gates directly.
+For example, `just haskell-milestone current` runs the protocol tests and all cases through the milestone named by `engines/haskell/milestones/CURRENT`.
+Pass a positive milestone number in place of `current` to select a different prefix of the suite.
 
 ## The loop
 
@@ -33,6 +39,8 @@ Give compiler upgrades their own commit.
 
 A pull request or merge group runs `just ci` on Linux.
 The recipe requires `check`, `test-ci`, `deny`, and `haskell-gate`.
+Both `just test` and `just test-ci` use the sequences in [the test runner](xtask/src/test_series.rs).
+Only the workspace Nextest profile differs.
 Use `just verify` to run the workspace [invariants](docs/design/invariants.md) and behavior locks in isolation.
 
 Run `just local-check` on Linux or macOS with all reference toolchains available.
