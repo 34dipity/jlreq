@@ -236,7 +236,9 @@ impl Request {
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let request = Request::read(arguments)?;
-    execute(&shared::workspace_root()?, request)
+    let mut violations = crate::placeholder::check()?;
+    violations.extend(execute(&shared::workspace_root()?, request)?);
+    Ok(violations)
 }
 
 /// Every kind whose rule runs today.

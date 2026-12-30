@@ -159,3 +159,15 @@ fn design_checks_the_repository_without_repeating_compiler_lints() {
     assert!(!names.contains(&"panics"));
     assert!(xtask::gate("panics").is_none());
 }
+
+#[test]
+fn the_lints_command_reports_the_core_sources_it_checks() {
+    let run = xtask::command(std::ffi::OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .arg("lints")
+        .output()
+        .expect("run lints");
+    let output = std::str::from_utf8(&run.stdout).expect("UTF-8 output");
+    let errors = std::str::from_utf8(&run.stderr).expect("UTF-8 diagnostics");
+    assert!(run.status.success(), "{output}\n{errors}");
+    assert_eq!(output.matches("core crate(s)").count(), 1, "{output}");
+}
