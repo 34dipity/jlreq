@@ -51,5 +51,9 @@ file = "fuzz/fuzz_targets/protocol_parser.rs"
 target = "crates/jlreq-conformance/src/validation.rs"
 
 [[redirect]]
+file = "fuzz/fuzz_targets/replay_bundle.rs"
+target = "crates/jlreq/tests/behavior_support/replay_input.rs"
+
+[[redirect]]
 file = "fuzz/fuzz_targets/support/mod.rs"
 target = "crates/jlreq/tests/behavior_support/bytes.rs"
