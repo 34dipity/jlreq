@@ -140,4 +140,5 @@ fn lint_checks_every_target_once_per_feature_selection() {
             "cargo clippy --workspace --all-targets --no-default-features -- -D warnings",
         ]
     );
+    assert!(xtask::gate("strict-clippy").is_none());
 }

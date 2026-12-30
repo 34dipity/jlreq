@@ -66,7 +66,6 @@ mod shared;
 mod smt;
 mod spacing;
 mod specification;
-mod strict;
 pub mod syntax;
 mod terms;
 mod vocabulary;
@@ -91,7 +90,6 @@ pub const GATES: &[Gate] = &[
     conform::GATE,
     examples::GATE,
     panics::GATE,
-    strict::GATE,
     deny::GATE,
     vocabulary::GATE,
     repository::GATE,
