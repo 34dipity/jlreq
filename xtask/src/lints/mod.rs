@@ -440,6 +440,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn tests_can_index_a_slice() {
+        check_clippy(
+            "#[test] fn at() { let data: &[u8] = &[0]; let n = std::hint::black_box(0); assert_eq!(data[n], 0); }",
+            None,
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
