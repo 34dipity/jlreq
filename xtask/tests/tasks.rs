@@ -652,6 +652,40 @@ fn local_and_ci_tests_share_the_checks_after_the_workspace_run() {
     }
 }
 
+#[test]
+fn each_layout_sequence_keeps_the_selected_cargo_targets() {
+    let source = read("Justfile").expect("Justfile");
+    let all = recipes(&source);
+    for name in [
+        "conform-styles",
+        "conform-tables",
+        "conform-sentences",
+        "conform-tabs",
+        "conform-orientation",
+        "conform-sublines",
+        "conform-alignment",
+        "conform-jidori",
+        "conform-marks",
+        "conform-expansion",
+    ] {
+        let recipe = all.get(name).expect("layout recipe");
+        assert_eq!(
+            recipe.body,
+            [format!("cargo run --quiet -p xtask -- test-series {name}")]
+        );
+        let expected = REQUIRED_COMMANDS
+            .iter()
+            .filter_map(|(group, command)| (*group == name).then_some(*command))
+            .collect::<BTreeSet<_>>();
+        let steps = commands(recipe).expect("named tests");
+        assert_eq!(steps.len(), expected.len());
+        assert_eq!(
+            steps.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+            expected
+        );
+    }
+}
+
 const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     (
         "test-ci",

@@ -379,26 +379,23 @@ conform-exhaustive rule="":
 
 # Check all 23 style choices and the priority of the two exclusions.
 conform-styles:
-    cargo nextest run --release --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
+    cargo run --quiet -p xtask -- test-series conform-styles
 
 # Check both transcriptions, punctuation, word spaces, and digit and unit pairs.
 conform-tables:
-    cargo nextest run --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test line_end_reduction -- --ignored --exact all_final_dot_pairs
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test numeric_unit_breaks -- --ignored --exact all_digit_unit_pairs
+    cargo run --quiet -p xtask -- test-series conform-tables
 
 # Check the space after each dividing mark at and around a line break.
 conform-sentences:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test sentence_spacing -- --ignored --exact all_sentence_boundaries
+    cargo run --quiet -p xtask -- test-series conform-sentences
 
 # Check the first unused stop and the anchor of each field.
 conform-tabs:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields
+    cargo run --quiet -p xtask -- test-series conform-tabs
 
 # Check upright, rotated and horizontal runs at each width.
 conform-orientation:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs
+    cargo run --quiet -p xtask -- test-series conform-orientation
 
 # Check indivisible ruby groups and readings on either side of a split.
 conform-ruby:
@@ -414,23 +411,23 @@ conform-ruby:
 
 # Check every measured warichu split and declared furiwake subline in the finite grid.
 conform-sublines:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines
+    cargo run --quiet -p xtask -- test-series conform-sublines
 
 # Check the first-line indent and alignment on both sides of a mandatory break.
 conform-alignment:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test paragraph_alignment -- --ignored --exact all_indented_lines
+    cargo run --quiet -p xtask -- test-series conform-alignment
 
 # Check every solid or open site in one to seven jidori characters.
 conform-jidori:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test jidori_spacing -- --ignored --exact all_jidori_runs
+    cargo run --quiet -p xtask -- test-series conform-jidori
 
 # Check each dot, script and reference mark in both writing modes.
 conform-marks:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test annotation_geometry -- --ignored --exact all_annotation_cells
+    cargo run --quiet -p xtask -- test-series conform-marks
 
 # Check all four stages of inter-character space expansion.
 conform-expansion:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test expansion_stages -- --ignored --exact all_expansion_stages
+    cargo run --quiet -p xtask -- test-series conform-expansion
 
 # Compare each measure and document across all six pairs of built engines.
 conform-documents:
