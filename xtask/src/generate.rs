@@ -128,10 +128,6 @@ pub(crate) struct Unit {
 const UNITS: &[Unit] = &[
     classes::APPENDIX_A_TABLE,
     classes::IDEOGRAPH_TABLE,
-    Unit {
-        output: "crates/jlreq/src/generated/ideograph.rs",
-        ..classes::IDEOGRAPH_TABLE
-    },
     classes::FOLDING_TABLE,
     classes::SCRIPT_TABLE,
     rule_address::RULE_ADDRESSES,
@@ -1320,6 +1316,16 @@ mod tests {
         let violation = difference("out.rs", "in.tsv", None, "pub static A: u8 = 1;\n")
             .expect("a unit with no file is as much a failure as a file with no unit");
         assert!(violation.contains("not present"), "{violation}");
+    }
+
+    #[test]
+    fn the_core_holds_the_only_generated_ideograph_table() {
+        let outputs: Vec<_> = UNITS
+            .iter()
+            .filter(|unit| unit.input == super::classes::IDEOGRAPH_TABLE.input)
+            .map(|unit| unit.output)
+            .collect();
+        assert_eq!(outputs, ["crates/jlreq-core/src/generated/ideograph.rs"]);
     }
 
     #[test]
