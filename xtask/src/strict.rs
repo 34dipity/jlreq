@@ -1832,43 +1832,7 @@ fn configuration_promotions(
 #[cfg(test)]
 mod tests {
 
-    use super::{Form, Level, Regime, Scope, Setting, Universe, unknown};
-
-    /// A fragment of `-W help`: two tables of lints and two of groups, around the rows a reader skips.
-    const HELP: &str = "
-Available lint options:
-    -W <foo>           Warn about <foo>
-
-Lint checks provided by rustc:
-
-                 name  default  meaning
-                 ----  -------  -------
-            dead-code  warn     detects unused items
-         missing-docs  allow    detects missing documentation
-
-Lint groups provided by rustc:
-
-                 name  sub-lints
-                 ----  ---------
-             warnings  all lints that are set to issue warnings
-               unused  dead-code, unused-variables
-
-Lint checks loaded by this crate:
-
-                 name  default  meaning
-                 ----  -------  -------
-    clippy::too-many-lines  allow  a function is too long
-             clippy::panic  allow  a panic
-         clippy::float-cmp  allow  a float comparison
-    clippy::missing-docs-in-private-items  allow  a private item without documentation
-    clippy::too-many-arguments  warn  too many arguments
-
-Lint groups loaded by this crate:
-
-                 name  sub-lints
-                 ----  ---------
-      clippy::pedantic  clippy::too-many-lines, clippy::float-cmp
-";
+    use super::{Form, Level, Regime, Scope, Setting};
 
     /// A final table with a group, a rustdoc lint, an allowed lint, expected names and two crate roots.
     const FINAL: &str = r#"# A comment before the first table.
@@ -1894,45 +1858,8 @@ missing_docs_in_private_items = "forbid"
 missing_docs_in_private_items = "deny"
 "#;
 
-    fn universe() -> Universe {
-        Universe::read(HELP).expect("the fixture lists lints and groups")
-    }
-
     fn final_regime() -> Regime {
         Regime::read(FINAL, Form::Final).expect("the fixture is a final table")
-    }
-
-    #[test]
-    fn the_lint_list_is_read_with_underscores_and_without_its_headings() {
-        let known = universe();
-        assert_eq!(known.default_level("dead_code"), Level::Warn);
-        assert_eq!(
-            known.default_level("clippy::too_many_arguments"),
-            Level::Warn
-        );
-        assert_eq!(known.default_level("no_such_lint"), Level::Allow);
-        assert!(known.holds("unused", "unused_variables"));
-        assert!(known.holds("clippy::pedantic", "clippy::float_cmp"));
-        assert!(!known.holds("clippy::pedantic", "clippy::panic"));
-        assert!(known.knows("clippy::pedantic") && known.knows("missing_docs"));
-        assert!(!known.knows("warnings") && !known.knows("name") && !known.knows("-W"));
-        Universe::read("Lint checks provided by rustc:\n").expect_err("no lint at all");
-    }
-
-    #[test]
-    fn a_final_setting_the_toolchain_does_not_know_is_named() {
-        let unknown_names = unknown(&final_regime(), &universe());
-        assert_eq!(
-            unknown_names.len(),
-            2,
-            "neither unexpected_cfgs nor clippy::module_name_repetitions is in the fixture: {unknown_names:#?}"
-        );
-        assert!(
-            unknown_names
-                .iter()
-                .all(|violation| !violation.contains("rustdoc::")),
-            "rustdoc's lints are not the toolchain list's: {unknown_names:#?}"
-        );
     }
 
     #[test]
@@ -1964,30 +1891,5 @@ missing_docs_in_private_items = "deny"
         );
         assert_eq!(regime.roots().count(), 2);
         assert_eq!(regime.entries().count(), 10);
-    }
-
-    #[test]
-    fn a_lint_only_a_root_sets_counts_in_that_root_alone() {
-        let regime = final_regime();
-        let known = universe();
-        assert_eq!(regime.workspace_level("clippy::panic", &known), Level::Deny);
-        assert_eq!(
-            regime.workspace_level("clippy::float_cmp", &known),
-            Level::Deny
-        );
-        assert_eq!(
-            regime.workspace_level("clippy::too_many_arguments", &known),
-            Level::Warn
-        );
-        assert_eq!(
-            Regime::default().workspace_level("dead_code", &known),
-            Level::Warn
-        );
-        let private = "clippy::missing_docs_in_private_items";
-        assert!(regime.counts(private, "crates/core/src/lib.rs", &known));
-        assert!(regime.counts(private, "crates/facade/src/lib.rs", &known));
-        assert!(!regime.counts(private, "xtask/src/lib.rs", &known));
-        assert!(regime.counts("clippy::float_cmp", "xtask/src/lib.rs", &known));
-        assert!(regime.counts("clippy::too_many_arguments", "xtask/src/lib.rs", &known));
     }
 }

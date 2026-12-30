@@ -393,6 +393,9 @@ mod tests {
                     "--tests",
                     "--color",
                     "never",
+                    "--",
+                    "-D",
+                    "warnings",
                 ]
                 .map(std::ffi::OsStr::new),
                 &[
@@ -474,6 +477,14 @@ mod tests {
         check_clippy(
             "pub fn run() { todo!() }",
             Some("`todo` should not be present"),
+        );
+    }
+
+    #[test]
+    fn a_stale_expectation_fails_when_warnings_are_errors() {
+        check_clippy(
+            "#[expect(clippy::unwrap_used, reason = \"the source is nonempty\")] pub fn visit() {}",
+            Some("lint expectation is unfulfilled"),
         );
     }
 
