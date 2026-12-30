@@ -197,9 +197,9 @@ fn path_text(path: &syn::Path) -> String {
 /// What the gate was asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Request {
-    /// Hold the tree to the ledger.
+    /// Check the sources.
     Check,
-    /// Print every finding, then hold the tree to the ledger.
+    /// Print each finding before reporting errors.
     List,
     /// Lower the ledger to what the tree holds today, refusing a row that would rise or appear.
     Bless,
@@ -263,26 +263,26 @@ fn execute(root: &Path, request: Request) -> io::Result<Vec<String>> {
             println!("{finding}");
         }
     }
-    let measured = ledger::count(&scanned.findings);
-    let enforced = enforced();
     let mut violations = universe.violations;
     violations.extend(scanned.refusals);
-    let standing = match (
-        Ledger::parse(&fs::read_to_string(root.join(LEDGER))?),
-        Ceiling::parse(&fs::read_to_string(root.join(CEILING))?),
-    ) {
-        (Ok(ledger), Ok(ceiling)) => Some((ledger, ceiling)),
-        (ledger, ceiling) => {
-            if let Err(errors) = ledger {
-                violations.extend(errors);
-            }
-            if let Err(error) = ceiling {
-                violations.push(error.to_string());
-            }
-            None
-        },
-    };
+    let enforced = enforced();
     if let Request::Bless | Request::Introduce(_) = request {
+        let measured = ledger::count(&scanned.findings);
+        let standing = match (
+            Ledger::parse(&fs::read_to_string(root.join(LEDGER))?),
+            Ceiling::parse(&fs::read_to_string(root.join(CEILING))?),
+        ) {
+            (Ok(ledger), Ok(ceiling)) => Some((ledger, ceiling)),
+            (ledger, ceiling) => {
+                if let Err(errors) = ledger {
+                    violations.extend(errors);
+                }
+                if let Err(error) = ceiling {
+                    violations.push(error.to_string());
+                }
+                None
+            },
+        };
         return match standing {
             Some((ledger, ceiling)) if violations.is_empty() => write_ledger(
                 root,
@@ -304,21 +304,17 @@ fn execute(root: &Path, request: Request) -> io::Result<Vec<String>> {
         };
     }
     violations.extend(catalogue::violations(root)?);
-    if let Some((ledger, ceiling)) = &standing {
-        for finding in &scanned.findings {
-            violations.push(format!("{finding}. {}", finding.kind.remedy()));
-        }
-        println!(
-            "lints: read {files} Rust file(s); {found} finding(s) of the {enforced} enforced \
-             kind(s) out of {all}; {LEDGER} holds {held} against a ceiling of {ceiling}",
-            files = universe.sources.len(),
-            found = scanned.findings.len(),
-            enforced = enforced.len(),
-            all = Kind::ALL.len(),
-            held = ledger.total(),
-            ceiling = ceiling.value
-        );
+    for finding in &scanned.findings {
+        violations.push(format!("{finding}. {}", finding.kind.remedy()));
     }
+    println!(
+        "lints: read {files} Rust file(s); {found} finding(s) of the {enforced} enforced \
+             kind(s) out of {all}",
+        files = universe.sources.len(),
+        found = scanned.findings.len(),
+        enforced = enforced.len(),
+        all = Kind::ALL.len()
+    );
     Ok(violations)
 }
 
@@ -622,22 +618,27 @@ mod tests {
         assert!(error.to_string().starts_with("x.rs: "), "{error}");
     }
 
-    /// A scratch repository with one package whose library carries a glob and an allow, and a ledger holding `ledger`.
     fn repository(label: &str, ledger: &str, ceiling: &str) -> Scratch {
-        let scratch = Scratch::new(
+        sources(
             label,
             &[
-                ("k/Cargo.toml", "[package]\nname = \"k\"\n"),
-                (
-                    "k/src/lib.rs",
-                    "#![allow(dead_code)]\nmod a;\nuse std::io::*;\nuse std::io::prelude::*;\n",
-                ),
-                ("k/src/a.rs", "use super::*;\n"),
                 ("docs/strictness/lints.toml", ledger),
                 ("xtask/ceilings/lints.txt", ceiling),
             ],
         )
-        .expect("a scratch directory");
+    }
+
+    fn sources(label: &str, records: &[(&str, &str)]) -> Scratch {
+        let mut files = vec![
+            ("k/Cargo.toml", "[package]\nname = \"k\"\n"),
+            (
+                "k/src/lib.rs",
+                "#![allow(dead_code)]\nmod a;\nuse std::io::*;\nuse std::io::prelude::*;\n",
+            ),
+            ("k/src/a.rs", "use super::*;\n"),
+        ];
+        files.extend_from_slice(records);
+        let scratch = Scratch::new(label, &files).expect("a scratch directory");
         let initialized = process::git(scratch.path(), &["init", "--quiet"]).expect("git runs");
         assert!(
             initialized.succeeded(),
@@ -645,6 +646,21 @@ mod tests {
             initialized.stderr_text().expect("git writes UTF-8")
         );
         scratch
+    }
+
+    #[test]
+    fn checking_a_crate_needs_no_exception_files() {
+        let scratch = sources("lints-sources", &[]);
+        for mode in [Request::Check, Request::List] {
+            let result = execute(scratch.path(), mode);
+            assert!(result.is_ok());
+            let messages = result.expect("the sources are readable");
+            assert!(
+                messages
+                    .iter()
+                    .any(|line| line.starts_with("k/src/a.rs:1: glob-import:"))
+            );
+        }
     }
 
     fn read(scratch: &Scratch, path: &str) -> String {
