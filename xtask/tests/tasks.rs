@@ -592,6 +592,21 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
     Ok(())
 }
 
+#[test]
+fn the_test_sequence_refuses_an_unknown_name_or_extra_arguments() {
+    let gate = xtask::gate("test-series");
+    assert_eq!(gate.map(|found| found.name), Some("test-series"));
+    let run = gate.expect("the test sequence has a gate").run;
+    for arguments in [
+        vec![],
+        vec!["suite".to_owned()],
+        vec!["test".to_owned(), "--help".to_owned()],
+    ] {
+        let failure = run(&arguments).expect_err("only a single registered sequence can run");
+        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
+    }
+}
+
 const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     (
         "test-ci",

@@ -67,6 +67,7 @@ mod spacing;
 mod specification;
 pub mod syntax;
 mod terms;
+mod test_series;
 mod vocabulary;
 pub mod workflow;
 pub mod write;
@@ -75,6 +76,7 @@ pub use crate::shared::Gate;
 pub use api::expand_style_answer_helpers;
 pub use miri::TOOLCHAIN as MIRI_TOOLCHAIN;
 pub use process::{clock, command, environment, nextest_leaks};
+pub use test_series::test_commands;
 
 /// Every task, in the order the usage message lists them.
 pub const GATES: &[Gate] = &[
@@ -100,6 +102,7 @@ pub const GATES: &[Gate] = &[
     lean::GATE,
     miri::GATE,
     smt::GATE,
+    test_series::GATE,
     native_sum::GATE,
     haskell_proof::GATE,
     reference_tab_proof::GATE,
