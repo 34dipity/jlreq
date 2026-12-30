@@ -285,6 +285,67 @@ fn the_protocol_harness_preserves_the_conformance_crates_msrv() -> Result<(), Bo
     Ok(())
 }
 
+#[derive(Default)]
+struct DecoderCalls(BTreeSet<Vec<String>>);
+
+impl syn::visit::Visit<'_> for DecoderCalls {
+    fn visit_expr_call(&mut self, call: &syn::ExprCall) {
+        if let syn::Expr::Path(path) = &*call.func {
+            self.0.insert(
+                path.path
+                    .segments
+                    .iter()
+                    .map(|part| part.ident.to_string())
+                    .collect(),
+            );
+        }
+        syn::visit::visit_expr_call(self, call);
+    }
+}
+
+fn missing_decoder_calls(
+    target: &str,
+    module: &str,
+    functions: &[&str],
+) -> std::io::Result<Vec<String>> {
+    let mut missing = Vec::new();
+    let root = "crates/jlreq/tests/behavior_support";
+    let harness = format!("fuzz/fuzz_targets/{target}.rs");
+    let link = format!(r#"#[path = "../../{root}/{module}.rs"] mod {module};"#);
+    let parsed_target =
+        xtask::syntax::parse_file(&read(&harness)?).map_err(std::io::Error::other)?;
+    let item = syn::parse_str(&link).map_err(std::io::Error::other)?;
+    if !parsed_target.items.contains(&item) {
+        missing.push(format!("{harness} must use {module}"));
+    }
+    let seeds = format!("{root}/seeds.rs");
+    let parsed_seeds = xtask::syntax::parse_file(&read(&seeds)?).map_err(std::io::Error::other)?;
+    for (path, parsed) in [(harness, parsed_target), (seeds, parsed_seeds)] {
+        let mut calls = DecoderCalls::default();
+        syn::visit::Visit::visit_file(&mut calls, &parsed);
+        for function in functions {
+            if !calls
+                .0
+                .contains([module.to_owned(), (*function).to_owned()].as_slice())
+            {
+                missing.push(format!("{path} must call {module}::{function}"));
+            }
+        }
+    }
+    Ok(missing)
+}
+
+#[test]
+fn replay_seeds_share_the_reader_and_shrink_predicate() {
+    let missing = missing_decoder_calls(
+        "replay_bundle",
+        "replay_input",
+        &["read", "wanted", "shrink"],
+    )
+    .expect("the harness and lock source");
+    assert_eq!(missing, [""; 0]);
+}
+
 /// The compiler refuses an unused import, so these items show that the harness wraps its input and lays out text.
 #[test]
 fn the_font_harness_shapes_the_fonts_of_a_native_test() {
