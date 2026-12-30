@@ -49,6 +49,7 @@ mod inventory;
 mod kani;
 mod kani_container;
 mod lean;
+mod lean_canary;
 pub mod lints;
 mod miri;
 pub mod native_sum;
@@ -103,6 +104,7 @@ pub const GATES: &[Gate] = &[
     kani::GATE,
     kani_container::GATE,
     lean::GATE,
+    lean_canary::GATE,
     miri::GATE,
     smt::GATE,
     test_series::GATE,

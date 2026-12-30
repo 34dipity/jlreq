@@ -548,21 +548,7 @@ _lean-selftest:
 
 # Require the Lean canary to fail for the intended reason.
 lean-selftest-gate: _target-dir
-    #!/bin/sh
-    set -eu
-    (cd proofs/lean-canary && lake build)
-    (cd proofs/lean && lake build jlreq-audit)
-    status=0
-    (cd proofs/lean && LEAN_PATH={{ quote(justfile_directory() / "target/lean-canary/lib/lean") }} lake exe jlreq-audit Canary) > target/lean-canary/audit.tsv 2> target/lean-canary/audit.err || status=$?
-    cat target/lean-canary/audit.err
-    if [ "$status" -ne 1 ]; then
-        echo "lean-selftest: the audit exited $status over the canary, where a rejection exits 1" >&2
-        exit 1
-    fi
-    grep -qx 'jlreq-audit: REJECT Canary.unfinished: sorryAx (an unfinished proof)' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem proved with sorry' >&2; exit 1; }
-    grep -q '^jlreq-audit: REJECT Canary.compiled: Canary.compiled._native.native_decide.* (trust in compiled code)$' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem proved with native_decide' >&2; exit 1; }
-    grep -qx 'jlreq-audit: REJECT Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem with a hypothesis inside its conclusion' >&2; exit 1; }
-    echo 'lean-selftest: the audit rejects the canary theorem proved with sorry, the one proved with native_decide and the one with a hypothesis inside its conclusion'
+    cargo run --quiet -p xtask -- lean-selftest
 
 # Report source comments that violate docs/design/comments.md.
 comments:

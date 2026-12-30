@@ -1509,3 +1509,12 @@ fn select_milestones_without_a_second_manifest_parser() {
         assert_eq!(gate.body, [format!("just {name}-milestone current")]);
     }
 }
+
+#[test]
+fn run_the_proof_canary_without_a_shell() {
+    let list = recipes(&read("Justfile").expect("Justfile"));
+    assert_eq!(
+        list.get("lean-selftest-gate").expect("canary").body,
+        ["cargo run --quiet -p xtask -- lean-selftest"]
+    );
+}
