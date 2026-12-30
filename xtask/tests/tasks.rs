@@ -875,7 +875,18 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     ("ocaml-test", "dune runtest engines/ocaml"),
     ("test-engine-racket", "raco test engines/racket/tests"),
-    ("_engine-milestone", r#"test -s "$directory/ids.txt""#),
+    (
+        "_engine-milestone",
+        "cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}",
+    ),
+    (
+        "lean-selftest-gate",
+        "cargo run --quiet -p xtask -- lean-selftest",
+    ),
+    (
+        "census-engine",
+        "cargo run --quiet -p xtask -- census-engine {{ quote(engine) }} {{ quote(kind) }} {{ quote(census_probe) }}",
+    ),
     (
         "_build-census",
         "cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt",
@@ -1058,9 +1069,13 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
     for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
-            commands(recipe)?.iter().any(|line| line == command)
+            commands(recipe)?
+                .iter()
+                .filter(|line| *line == command)
+                .count()
+                == 1
                 && !recipe.body.iter().any(|line| line == "exit 0"),
-            "{name} must run {command} without an early success"
+            "{name} must run {command} once without an early success"
         );
     }
     Ok(())
