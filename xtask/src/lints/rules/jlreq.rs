@@ -7,12 +7,11 @@
 //! This family owns and enforces `wildcard-over-our-own`, `direction-site`, `scalar-site`, `raw-geometry-scalar`, `float-outside-units`, `spec-citation` and `global-state`.
 //! Every file is read once, by one walk that records each shape any of the seven looks for together with the items enclosing it, and each rule then keeps the shapes in the files it governs.
 //!
-//! Four of the kinds are refused everywhere except in the places a register beside the sources names, and each register's total is a number in a file of its own under `xtask/ceilings/`:
-//! `direction-site` reads `docs/direction-sites.toml`, `scalar-site` reads `docs/scalar-sites.toml`, `global-state` reads `docs/global-state.toml`, and `wildcard-over-our-own` reads `docs/wildcard-waivers.toml`.
+//! The direction and scalar rules check their registers and totals under `xtask/ceilings/`.
+//! The other rules report every prohibited use directly.
 //! A register names a place by its file and the path of items around it, never by a line, so an edit that moves code within an item leaves the register as it is, while one that moves the shape into another item is a change to the register a reviewer reads.
 //! A row also says how many times its place holds the shape, and is held to exactly that: one more is a finding at the new occurrence, and one fewer is a finding at the row, so the room a fix made is not spent on the next occurrence.
 //! A register that is missing is read as empty, and one that does not parse stops the gate.
-//! An occurrence no register names is a finding like any other, and the debt of every kind here, with a register or without one, is held by `docs/strictness/lints.toml`.
 //!
 //! The walk reads names, not what they resolve to.
 //! Where a rule needs to know which enum a name means, it reads the `use` items of the file and the declarations of the tree, and passes over a name it cannot place rather than guessing.
@@ -66,7 +65,7 @@ impl Check for Rules {
         found.extend(direction_sites(tree, &surveys, &inventory)?);
         found.extend(scalar_sites(tree, &surveys)?);
         found.extend(global_state(&surveys));
-        found.extend(wildcards(tree, &surveys, &context)?);
+        found.extend(wildcards(&surveys, &context));
         for survey in &surveys {
             found.extend(raw_geometry(survey));
             found.extend(floats(survey));
@@ -1592,8 +1591,6 @@ struct Register {
     ceiling: &'static str,
     /// The name of the array of tables its rows are.
     table: &'static str,
-    /// A field that is part of what a row names, besides `file` and `item`.
-    detail: Option<&'static str>,
     /// The field that counts occurrences at a site.
     count: &'static str,
     /// Every other field a row must have.
@@ -1608,7 +1605,6 @@ const DIRECTION_SITES: Register = Register {
     path: "docs/direction-sites.toml",
     ceiling: "xtask/ceilings/direction-sites.txt",
     table: "site",
-    detail: None,
     count: "names",
     fields: &["kind", "rule"],
     noun: "writing-mode variant(s)",
@@ -1620,22 +1616,9 @@ const SCALAR_SITES: Register = Register {
     path: "docs/scalar-sites.toml",
     ceiling: "xtask/ceilings/scalar-sites.txt",
     table: "site",
-    detail: None,
     count: "uses",
     fields: &["reason"],
     noun: "use(s) of the raw-value pair",
-};
-
-/// The register of catch-all arms not yet named out.
-const WILDCARD_WAIVERS: Register = Register {
-    kind: Kind::WildcardOverOurOwn,
-    path: "docs/wildcard-waivers.toml",
-    ceiling: "xtask/ceilings/wildcard-waivers.txt",
-    table: "waiver",
-    detail: Some("over"),
-    count: "arms",
-    fields: &[],
-    noun: "catch-all arm(s)",
 };
 
 /// One row of a register.
@@ -1655,14 +1638,12 @@ impl Row {
         self.values.get(name).map_or("", String::as_str)
     }
 
-    /// What the row names: its file, its item, and its detail when the register has one.
-    fn key(&self, register: &Register) -> Key {
+    /// The source file and item named by the row.
+    fn key(&self) -> Key {
         Key {
             file: self.value("file").to_owned(),
             item: self.value("item").to_owned(),
-            detail: register
-                .detail
-                .map_or_else(String::new, |detail| self.value(detail).to_owned()),
+            detail: String::new(),
         }
     }
 }
@@ -1746,7 +1727,6 @@ fn parse_register(register: &Register, text: &str) -> Result<Vec<Row>, Vec<Strin
     }
     let required: Vec<&str> = ["file", "item"]
         .into_iter()
-        .chain(register.detail)
         .chain([register.count])
         .chain(register.fields.iter().copied())
         .collect();
@@ -1816,11 +1796,7 @@ fn write_field<'a>(
             },
             _ => return Err(FieldRefusal::NotACount(name, value)),
         }
-    } else if name == "file"
-        || name == "item"
-        || register.detail == Some(name)
-        || register.fields.contains(&name)
-    {
+    } else if name == "file" || name == "item" || register.fields.contains(&name) {
         shared::basic_string(value).ok_or(FieldRefusal::NotAString(name))?
     } else {
         return Err(FieldRefusal::NotAField(name, register.table));
@@ -1898,7 +1874,7 @@ fn rows_held(
     };
     let mut permitted: BTreeMap<Key, usize> = BTreeMap::new();
     for row in rows {
-        let key = row.key(register);
+        let key = row.key();
         if permitted.insert(key.clone(), row.count).is_some() {
             found.push(at_row(row, format!("a second row for {}", key.place())));
             continue;
@@ -2151,12 +2127,8 @@ fn empty_reasons(register: &Register, rows: &[Row]) -> Vec<Finding> {
         .collect()
 }
 
-/// Every `wildcard-over-our-own` finding: a catch-all arm over an enum its own crate declares, or over another workspace crate's enum while a variant goes unnamed, outside the arms `docs/wildcard-waivers.toml` waives; and every waiver that does not hold.
-fn wildcards(
-    tree: &Tree<'_>,
-    surveys: &[Survey<'_>],
-    context: &Context,
-) -> io::Result<Vec<Finding>> {
+/// Report catch-all arms over a local enum or over unnamed variants of a workspace enum.
+fn wildcards(surveys: &[Survey<'_>], context: &Context) -> Vec<Finding> {
     let mut measured = Measured::new();
     for survey in surveys {
         for matching in &survey.shapes.matches {
@@ -2202,8 +2174,7 @@ fn wildcards(
                 }));
         }
     }
-    let (_, found) = held(&WILDCARD_WAIVERS, tree, &measured)?;
-    Ok(found)
+    source_findings(Kind::WildcardOverOurOwn, &measured)
 }
 
 /// Every `raw-geometry-scalar` finding of one file: a field, parameter or return carrying a raw integer under a geometric name in the handwritten core or a logical facade module, and a planar name in the handwritten core.
@@ -2694,16 +2665,13 @@ mod tests {
             ]
         );
         assert!(
-            found[4].ends_with(
-                "crates/a/tests/it.rs::t over a::Mode holds 1 catch-all arm(s), and \
-                 docs/wildcard-waivers.toml permits 0"
-            ),
+            found[4].ends_with("crates/a/tests/it.rs::t over a::Mode"),
             "{found:#?}"
         );
     }
 
     #[test]
-    fn a_waiver_names_the_enum_so_one_over_another_set_does_not_carry_over() {
+    fn a_recorded_catch_all_is_still_reported_for_its_enum() {
         let register = "[[waiver]]\nfile = \"crates/a/src/lib.rs\"\nitem = \"sign\"\nover = \"Mode\"\narms = 1\n\n[[waiver]]\nfile = \"crates/a/src/lib.rs\"\nitem = \"Mode::upright\"\nover = \"Other\"\narms = 1\n";
         let scratch = repository(
             "lints-wildcard-waivers",
@@ -2720,13 +2688,8 @@ mod tests {
         assert_eq!(
             found,
             [
-                "docs/wildcard-waivers.toml:7: wildcard-over-our-own: permits 1 catch-all arm(s) \
-                 in crates/a/src/lib.rs::Mode::upright over Other, which holds 0; lower the row \
-                 to what it holds or remove it, and lower xtask/ceilings/wildcard-waivers.txt \
-                 with it",
-                "crates/a/src/lib.rs:13: wildcard-over-our-own: a catch-all over `Mode`, which \
-                 this crate declares: crates/a/src/lib.rs::Mode::upright over Mode holds 1 \
-                 catch-all arm(s), and docs/wildcard-waivers.toml permits 0",
+                "crates/a/src/lib.rs:13: wildcard-over-our-own: a catch-all over `Mode`, which this crate declares: crates/a/src/lib.rs::Mode::upright over Mode",
+                "crates/a/src/lib.rs:6: wildcard-over-our-own: a catch-all over `Mode`, which this crate declares: crates/a/src/lib.rs::sign over Mode",
             ]
         );
     }
