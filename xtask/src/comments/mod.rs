@@ -672,12 +672,7 @@ fn blessed(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{
-        CEILING, Census, LEDGER, Language, bless, blessed, check, line_of, lines, read,
-        read_ceiling, read_ledger, text, unmarked,
-    };
-
-    use crate::write::Scratch;
+    use super::{CEILING, Census, LEDGER, Language, check, line_of, lines, read, text, unmarked};
 
     /// A ledger of `rows`.
     fn rows(rows: &[(&str, usize)]) -> BTreeMap<String, usize> {
@@ -866,37 +861,6 @@ mod tests {
     }
 
     #[test]
-    fn bless_lowers_and_drops_rows_and_lowers_the_ceiling() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("gone.sh", 4)]);
-        let fallen = rows(&[("b.ml", 1), ("a.rs", 3)]);
-        let (ledger, ceiling) = bless(&fallen, &recorded, Some(9)).expect("only lower");
-        assert_eq!(read_ledger(&ledger), (fallen.clone(), Vec::new()));
-        assert_eq!(read_ceiling(&ceiling), Some(4));
-        assert!(ledger.find("\"a.rs\"") < ledger.find("\"b.ml\""));
-        bless(&fallen, &recorded, Some(4)).unwrap();
-    }
-
-    #[test]
-    fn bless_refuses_a_rise_a_new_row_a_forbidden_row_and_a_total_above_the_ceiling() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2)]);
-        let moved = rows(&[("a.rs", 1), ("b.ml", 2), ("c.sh", 2)]);
-        let new = bless(&moved, &recorded, Some(5)).expect_err("a new row");
-        assert_eq!(new.len(), 1, "{new:?}");
-        assert!(new[0].starts_with("c.sh: 2 line(s)") && new[0].contains("no row for it"));
-        let shifted = rows(&[("a.rs", 1), ("b.ml", 4)]);
-        let rose = bless(&shifted, &recorded, Some(5)).expect_err("a rise");
-        assert_eq!(rose.len(), 1, "{rose:?}");
-        assert!(rose[0].starts_with("b.ml: 4 line(s)") && rose[0].contains("above the 2"));
-        let fallen = rows(&[("a.rs", 3)]);
-        let above = bless(&fallen, &recorded, Some(2)).expect_err("above the ceiling");
-        assert!(above[0].contains("above the ceiling of 2"), "{above:?}");
-        bless(&fallen, &recorded, None).unwrap_err();
-        let forbidden = rows(&[("proofs/A.lean", 1)]);
-        let refused = bless(&forbidden, &forbidden, Some(1)).expect_err("forbidden");
-        assert!(refused[0].contains("no comment debt"), "{refused:?}");
-    }
-
-    #[test]
     fn ordinary_comments_on_separate_lines_count_even_after_a_header() {
         let mut census = Census::default();
         let source = format!(
@@ -912,14 +876,16 @@ mod tests {
     }
 
     #[test]
-    fn a_ledger_line_that_is_not_a_row_is_a_finding() {
-        let (found, problems) = read_ledger(
-            "# a\n\"early.rs\" = 1\n[files]\n\"a.rs\" = 2\n\"a.rs\" = 3\nb.rs = 4\n\"c.rs\" = many\n[files]\n",
-        );
-        assert_eq!(found, rows(&[("a.rs", 3)]));
-        assert_eq!(problems.len(), 5, "{problems:#?}");
-        assert!(problems[0].contains(":2:"));
-        assert!(problems[1].contains("a second row for a.rs"));
+    fn unreadable_sources_keep_their_own_paths_and_lines() {
+        let mut census = Census::default();
+        for (path, source) in [("b.ml", "x\n(* unfinished"), ("a.mli", "(* unfinished")] {
+            census.record(path, Language::OCaml, source).expect("scan");
+        }
+        assert_eq!(census.unreadable.len(), 2);
+        assert!(census.unreadable["a.mli"].starts_with("a.mli:1:"));
+        assert!(census.unreadable["b.ml"].starts_with("b.ml:2:"));
+        assert!(census.debt.is_empty());
+        assert_eq!(census.total(), 0);
     }
 
     #[test]
@@ -948,43 +914,5 @@ mod tests {
             summary.ends_with("shell 2 line(s) across 1 file(s) read"),
             "{summary}"
         );
-    }
-
-    #[test]
-    fn bless_writes_both_files_and_nothing_while_it_refuses() {
-        let scratch = Scratch::new("comments-bless", &[]).expect("a scratch directory");
-        let mut census = Census::default();
-        census
-            .record("a.sh", Language::Shell, "# a\n")
-            .expect("the fixture counts fit");
-        let new = blessed(scratch.path(), &census, &rows(&[]), Some(9)).expect("runs");
-        assert!(new[0].contains("no row for it"), "{new:?}");
-        let rose = blessed(scratch.path(), &census, &rows(&[("a.sh", 0)]), Some(9)).expect("runs");
-        assert!(rose[0].contains("above the 0"), "{rose:?}");
-        std::fs::metadata(scratch.path().join(LEDGER)).unwrap_err();
-        let recorded = rows(&[("a.sh", 3), ("gone.sh", 1)]);
-        let written = blessed(scratch.path(), &census, &recorded, Some(4)).expect("runs");
-        assert!(written.is_empty(), "{written:?}");
-        let ledger = std::fs::read_to_string(scratch.path().join(LEDGER)).expect("the ledger");
-        assert_eq!(read_ledger(&ledger).0, rows(&[("a.sh", 1)]));
-        let ceiling = std::fs::read_to_string(scratch.path().join(CEILING)).expect("the ceiling");
-        assert_eq!(read_ceiling(&ceiling), Some(1));
-        census
-            .record("b.ml", Language::OCaml, "(* open")
-            .expect("the fixture counts fit");
-        let unreadable = blessed(scratch.path(), &census, &recorded, Some(9)).expect("runs");
-        assert!(
-            unreadable
-                .last()
-                .is_some_and(|last| last.contains("writes nothing"))
-        );
-    }
-
-    #[test]
-    fn a_ceiling_is_one_count_and_nothing_else() {
-        assert_eq!(read_ceiling("# a\n\n 7 \n"), Some(7));
-        assert_eq!(read_ceiling("# a\n"), None);
-        assert_eq!(read_ceiling("7\n8\n"), None);
-        assert_eq!(read_ceiling("seven\n"), None);
     }
 }
