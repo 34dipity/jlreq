@@ -1542,7 +1542,7 @@ fn menu() -> BTreeMap<String, String> {
 #[test]
 fn describe_every_listed_development_command() {
     let items = menu();
-    for name in [
+    let listed = [
         "fmt",
         "lint",
         "check",
@@ -1564,7 +1564,9 @@ fn describe_every_listed_development_command() {
         "mutants-smoke",
         "local-check",
         "release-check",
-    ] {
+    ];
+    assert_eq!(items.len(), listed.len());
+    for name in listed {
         let summary = items.get(name).expect("listed recipe");
         assert!(summary.ends_with('.'));
         assert!(!summary.starts_with('('));
