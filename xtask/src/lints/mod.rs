@@ -453,7 +453,10 @@ mod tests {
 
     #[test]
     fn lint_allowances_are_rejected() {
-        check_clippy("#[allow(dead_code)] fn unused() {}", Some("#[allow"));
+        check_clippy(
+            "#[allow(dead_code)] fn unused() {}",
+            Some("#[allow] attribute found"),
+        );
     }
 
     #[test]
@@ -485,6 +488,14 @@ mod tests {
         check_clippy(
             "#[expect(clippy::unwrap_used, reason = \"the source is nonempty\")] pub fn visit() {}",
             Some("lint expectation is unfulfilled"),
+        );
+    }
+
+    #[test]
+    fn a_justified_and_fulfilled_expectation_is_accepted() {
+        check_clippy(
+            "#[expect(clippy::unwrap_used, reason = \"the sole caller passes Some(0)\")] const fn value(input: Option<u8>) -> u8 { input.unwrap() } #[test] fn read() { assert_eq!(value(Some(0)), 0); }",
+            None,
         );
     }
 
