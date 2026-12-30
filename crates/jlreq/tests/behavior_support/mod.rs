@@ -5,6 +5,7 @@
 use bytes::byte_text;
 
 pub(crate) mod bytes;
+pub(crate) mod composition_input;
 pub(crate) mod facade;
 pub(crate) mod flow_input;
 pub(crate) mod layout_input;

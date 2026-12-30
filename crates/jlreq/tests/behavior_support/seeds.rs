@@ -16,10 +16,11 @@ use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, TabAlignment, Widow, Writi
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
     Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, InputError,
-    Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabStop as CoreTabStop,
+    Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, TabStop as CoreTabStop,
 };
 
-use super::{flow_input, layout_input, replay_input};
+use super::composition_input::byte;
+use super::{composition_input, flow_input, layout_input, replay_input};
 use crate::bytes::byte_text;
 use crate::facade;
 use crate::lock::{self, Record};
@@ -78,13 +79,6 @@ fn input_error(record: &mut Record, error: &InputError) {
     record.text(&error.to_string());
 }
 
-/// The byte at `index`, wrapping, as `fuzz_targets/composition.rs` reads it.
-fn byte(data: &[u8], index: usize) -> u8 {
-    data.get(index.checked_rem(data.len()).unwrap_or(0))
-        .copied()
-        .unwrap_or(0)
-}
-
 /// A shaped annotation of half-em clusters.
 fn annotation(source: &str) -> Result<ShapedText, InputError> {
     let clusters = crate::scenarios::character_ranges(source)
@@ -110,17 +104,6 @@ fn structure(selector: u8, base_end: usize) -> Result<Construct, InputError> {
         7 => Construct::script(range, annotation("注")?),
         _ => Construct::formula(range),
     })
-}
-
-/// The profile a composition seed selects.
-const fn style(selector: u8) -> Style {
-    match selector % 5 {
-        0 => Style::jlreq_2020(),
-        1 => Style::book_2020(),
-        2 => Style::magazine_2020(),
-        3 => Style::newspaper_2020(),
-        _ => Style::jis_reading_2020(),
-    }
 }
 
 /// The paragraph a composition seed builds, or the refusal building it met.
@@ -239,17 +222,13 @@ fn composition(data: &[u8]) -> Result<Record, BehaviorError> {
             return Ok(record);
         },
     };
-    let limits = if byte(data, 12) & 1 == 0 {
-        CompositionLimits::default()
-    } else {
-        CompositionLimits::default().with_max_search_transitions(usize::from(byte(data, 13)))
-    };
+    let limits = composition_input::limits(data);
     let mut composer = Composer::with_limits(limits);
-    let chosen = style(byte(data, 14));
+    let chosen = composition_input::style(data);
     match composer.compose(&paragraph, &chosen) {
         Ok(layout) => {
             lock::core_layout(&mut record, &layout);
-            if paragraph.text().clusters().len() <= 24 {
+            if paragraph.text().clusters().len() <= composition_input::MAX_TRACED_CLUSTERS {
                 let mut trace = Trace::with_categories(Categories::ALL);
                 let traced = composer.compose_traced(&paragraph, &chosen, &mut trace);
                 record.flag(traced.is_ok());
@@ -381,7 +360,9 @@ fn replay_bundle(data: &[u8]) -> Result<Record, BehaviorError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BehaviorError, Composer, CompositionLimits, byte, composition_paragraph, style};
+    use super::{
+        BehaviorError, Composer, CompositionLimits, byte, composition_input, composition_paragraph,
+    };
 
     #[test]
     fn the_basic_layout_seed_rejects_only_the_line_extent() -> Result<(), BehaviorError> {
@@ -412,12 +393,14 @@ mod tests {
             0x85,
         ];
         let paragraph = composition_paragraph(&captured)??;
-        let profile = style(byte(&captured, 14));
+        let profile = composition_input::style(&captured);
         if !crate::packaged() {
             let path =
                 crate::manifest().join("../../fuzz/seeds/composition/ruby-on-a-line-with-a-tab");
             let seed = std::fs::read(path)?;
-            if composition_paragraph(&seed)?? != paragraph || style(byte(&seed, 14)) != profile {
+            if composition_paragraph(&seed)?? != paragraph
+                || composition_input::style(&seed) != profile
+            {
                 return Err("the seed changed the captured paragraph or style"
                     .to_owned()
                     .into());
