@@ -2,40 +2,15 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The `placeholder` gate.
+//! Check core sources for unfinished code and suppressed lints.
 //!
-//! Rejects `todo!`, `unimplemented!`, `#[allow(` and `#[expect(` in the sources of the layout core.
-//! The hole it closes is measured rather than theoretical: a function body of `todo!()` draws no diagnostic from rustc or Clippy under this workspace's configuration,
-//! so an unwritten answer compiles, formats, lints and ships.
-//! Every other gate here asks whether the code says the right thing; this one asks whether it says anything at all.
-//!
-//! The second half is the first non-negotiable rule in `CONTRIBUTING.md` — no `allow` and no `ignore` — which until now was held by review alone.
-//! A suppression is caught wherever the attribute path is written, `cfg_attr` included, because what matters is the silenced finding rather than its spelling.
-//!
-//! Comments and literals are blanked before the scan, so prose naming a forbidden construct is not one and a string holding `"todo!()"` is data.
-//! Blanking keeps the line breaks, so a finding names the line it is written on.
-//!
-//! See `docs/design/api-spine.md` and `CONTRIBUTING.md`.
+//! The scanner reads untracked Rust files in the core and checks conditional attributes.
+//! It skips comments and literals and keeps line numbers for diagnostics.
 
 use std::fs;
 use std::io;
 
-use crate::shared::{self, Gate};
-
-/// The `placeholder` gate, as the dispatcher sees it.
-pub(crate) const GATE: Gate = Gate {
-    name: "placeholder",
-    purpose: concat!(
-        "the layout core contains no unwritten body ",
-        "and no suppressed lint"
-    ),
-    reference: "docs/design/api-spine.md and CONTRIBUTING.md",
-    run,
-};
-
-fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
-    check()
-}
+use crate::shared;
 
 /// Inspect the core even when the repository contains no other Rust sources.
 pub(crate) fn check() -> io::Result<Vec<String>> {
@@ -57,9 +32,7 @@ fn report(survey: Survey) -> io::Result<Vec<String>> {
 }
 
 /// Why a deferred body may not appear in the layout core.
-const DEFERRED: &str = "a rule is written or it is absent, never deferred; rustc and Clippy \
-                        report nothing for an unwritten body, so it passes every other gate \
-                        here";
+const DEFERRED: &str = "a rule is written or it is absent, never deferred";
 
 /// Why a suppressed lint may not appear in the layout core.
 const SUPPRESSED: &str = "every gate is strict on purpose; make the code pass instead of \

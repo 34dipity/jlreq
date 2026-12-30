@@ -158,6 +158,8 @@ fn design_checks_the_repository_without_repeating_compiler_lints() {
     assert_eq!(names.iter().filter(|&&name| name == "lints").count(), 1);
     assert!(!names.contains(&"panics"));
     assert!(xtask::gate("panics").is_none());
+    assert!(!names.contains(&"placeholder"));
+    assert!(xtask::gate("placeholder").is_none());
 }
 
 #[test]

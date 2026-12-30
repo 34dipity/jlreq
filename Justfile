@@ -328,10 +328,6 @@ fuzz-tmin target input:
 purity:
     cargo run --quiet -p xtask -- purity
 
-# Reject unwritten bodies and suppressed lints in the layout core (CONTRIBUTING.md).
-placeholder:
-    cargo run --quiet -p xtask -- placeholder
-
 # Hold jlreq and jlreq-core to the exact 0.1.0 export surface and all typed Style mappings.
 api:
     cargo run --quiet -p xtask -- api
@@ -915,7 +911,7 @@ census-all: _target-dir
     cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --build
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
-design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments lints
+design: purity api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments lints
     @echo "design gates passed"
 
 # Fast deterministic checks used during the edit/commit loop.

@@ -79,7 +79,6 @@ pub use process::{clock, command, environment, nextest_leaks};
 /// Every task, in the order the usage message lists them.
 pub const GATES: &[Gate] = &[
     purity::GATE,
-    placeholder::GATE,
     api::GATE,
     direction::GATE,
     derive::GATE,
