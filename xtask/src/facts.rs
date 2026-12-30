@@ -2686,7 +2686,7 @@ mod tests {
     fn a_checkout_is_derived_and_read_whole() {
         let (mut tracked, read) = whole_checkout();
 
-        tracked.push("fuzz/corpus/basic".to_owned());
+        tracked.push("fuzz/seeds/high_level_layout/basic".to_owned());
         tracked.sort();
 
         let inspection = inspect(&tracked, read, |_| Ok(BTreeSet::new()))

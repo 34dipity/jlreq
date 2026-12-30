@@ -527,3 +527,48 @@ fn what_the_reader_cannot_read_is_refused() {
         );
     }
 }
+
+fn fuzz_plan(arguments: &[&str]) -> std::io::Result<String> {
+    let plan = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args(["--color", "never", "--dry-run"])
+        .args(arguments)
+        .output()?;
+    let commands = String::from_utf8(plan.stderr).map_err(std::io::Error::other)?;
+    if plan.status.success() {
+        Ok(commands)
+    } else {
+        Err(std::io::Error::other(commands))
+    }
+}
+
+#[test]
+fn reviewed_inputs_seed_both_fuzz_commands() {
+    for target in ["rust_source", "workflow", "high_level_layout"] {
+        let copy = format!("cp fuzz/seeds/{target}/* target/fuzz-corpus/{target}/");
+        for plan in [
+            fuzz_plan(&["_fuzz-target", target, "30"]).expect("the fuzz recipe"),
+            fuzz_plan(&["fuzz-cmin", target]).expect("the fuzz recipe"),
+        ] {
+            let sources = plan
+                .lines()
+                .filter(|line| line.starts_with("cp "))
+                .collect::<Vec<_>>();
+            assert_eq!(sources, [copy.as_str()]);
+        }
+    }
+}
+
+#[test]
+fn the_layout_check_runs_only_the_layout_target_for_fifteen_minutes() {
+    assert_eq!(
+        fuzz_plan(&["fuzz-layout"]).expect("the fuzz recipe").trim(),
+        "just _fuzz-target high_level_layout 900"
+    );
+    let plan = fuzz_plan(&["_fuzz-target", "high_level_layout", "900"]).expect("the fuzz recipe");
+    let command = plan.lines().last().expect("a Cargo command");
+    assert!(command.starts_with(&format!(
+        "cargo +{} fuzz run high_level_layout ",
+        xtask::MIRI_TOOLCHAIN
+    )));
+    assert!(command.ends_with(" -- -max_total_time=900 -timeout=10"));
+}

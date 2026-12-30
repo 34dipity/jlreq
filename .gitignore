@@ -8,7 +8,7 @@
 # cargo-fuzz build output.
 # `fuzz/` is its own workspace and has its own .gitignore;
 # these root-anchored entries keep `reuse lint` (which reads this file) in agreement with git about what is generated.
-# Curated `fuzz/corpus/` seeds are committed.
+# Git tracks the reviewed inputs under `fuzz/seeds/`.
 /fuzz/target/
 /fuzz/artifacts/
 /fuzz/coverage/

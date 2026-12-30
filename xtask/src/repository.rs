@@ -431,13 +431,8 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
                 "fuzz/Cargo.toml: no `[[bin]]` builds the harness `{target}`"
             ));
         }
-        let inputs = if matches!(target.as_str(), "rust_source" | "workflow") {
-            "corpus"
-        } else {
-            "seeds"
-        };
-        if !path_is_directory(&root.join("fuzz").join(inputs).join(target))? {
-            violations.push(format!("fuzz/{inputs}/{target}/ does not exist"));
+        if !path_is_directory(&root.join("fuzz/seeds").join(target))? {
+            violations.push(format!("fuzz/seeds/{target}/ does not exist"));
         }
         violations.extend(campaigns_without(target, &justfile, &workflow));
     }
@@ -1574,6 +1569,38 @@ mod tests {
         assert_eq!(read(first), b"a");
         assert_eq!(read(second), b"b");
         assert_eq!(inspect().expect("both pairs exist").len(), 1);
+    }
+
+    #[test]
+    fn each_parser_requires_its_own_seed_directory() {
+        let fixture = crate::write::Scratch::new(
+            "parser-seed-directory",
+            &[
+                ("fuzz/fuzz_targets/rust_source.rs", ""),
+                ("fuzz/fuzz_targets/workflow.rs", ""),
+                (
+                    "fuzz/Cargo.toml",
+                    "name = \"rust_source\"\nname = \"workflow\"\n",
+                ),
+                (
+                    "Justfile",
+                    "just _fuzz-target rust_source 30\njust _fuzz-target workflow 30\n",
+                ),
+                (super::EXTENDED_FUZZ, "- rust_source\n- workflow\n"),
+                ("CONTRIBUTING.md", "the two separate nightly harnesses"),
+                ("fuzz/seeds/rust_source/file.rs.in", "fn main() {}"),
+            ],
+        )
+        .expect("parser fixtures");
+        let inspect =
+            || super::fuzz_harness_violations(fixture.path()).expect("check the harnesses");
+        assert_eq!(inspect(), ["fuzz/seeds/workflow/ does not exist"]);
+        crate::write::file(
+            &fixture.path().join("fuzz/seeds/workflow/job.yml.in"),
+            b"jobs:\n",
+        )
+        .expect("workflow seed");
+        assert_eq!(inspect(), Vec::<String>::new());
     }
 
     #[test]

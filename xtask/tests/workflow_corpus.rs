@@ -10,12 +10,12 @@ use std::path::Path;
 
 use xtask::workflow::Workflow;
 
-const CORPUS: &str = "../fuzz/corpus/workflow";
+const SEEDS: &str = "../fuzz/seeds/workflow";
 const JOBS_HEADER: &str = "jobs:\n";
 
 #[test]
 fn reviewed_workflows_preserve_declarations_and_round_trip_their_source() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(CORPUS);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(SEEDS);
     let expectations = [
         ("jobs.yml.in", &["build", "inspect"][..]),
         ("boundaries.yml.in", &["first", "second"][..]),
@@ -102,7 +102,7 @@ fn assert_job_projection(job: &xtask::workflow::Job<'_>, source: &str) {
 
 #[test]
 fn the_corpus_retains_multiline_scripts_annotations_and_dependencies() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(CORPUS);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(SEEDS);
     let source =
         fs::read_to_string(root.join("jobs.yml.in")).expect("the jobs fixture is readable");
     let workflow = Workflow::parse(&source);

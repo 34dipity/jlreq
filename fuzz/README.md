@@ -20,16 +20,23 @@ Both call `jlreq-core`.
 
 `just fuzz-check` runs every harness for 30 seconds on Linux or macOS.
 `just _fuzz-target composition 600` runs one harness for the given number of seconds.
-Both recipes use the nightly toolchain that the `Justfile` names.
+`just fuzz-layout` runs only `high_level_layout` for 15 minutes.
+All three recipes use the nightly toolchain that the `Justfile` names.
 
 The manual **Extended fuzz** workflow runs each harness for 15 minutes in a separate job.
 A failed job keeps its input as an artifact for 30 days.
 
 ## Keep an input
 
-Reviewed inputs live in `seeds/<harness>/`, or in `corpus/<harness>/` for `rust_source` and `workflow`.
+Keep the inputs for every harness in [`seeds/`](seeds/), under the name of the harness.
 The recipes copy them to `target/fuzz-corpus/` before a run, so a run never changes the source tree.
 
 `just fuzz-replay <harness> <input>` prints an input as the harness decodes it and then runs it.
+For the [geometry regression](https://github.com/34dipity/jlreq/issues/45), run the following command from the repository root.
+
+```sh
+just fuzz-replay high_level_layout fuzz/seeds/high_level_layout/scheduled_geometry_capture
+```
+
 `just fuzz-tmin <harness> <input>` shrinks an input that makes the harness fail.
 Commit the shrunk input beside the reviewed ones, together with a named test of the behavior that it exposed.

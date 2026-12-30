@@ -15,7 +15,7 @@ It projects the original source from each declared job into a new `jobs:` sectio
 Job names, conditions, dependencies, step count, queried scalar and block values, and source annotations must survive that roundtrip.
 This is a source projection roundtrip, rather than a printer for arbitrary YAML.
 
-The [required corpus replay](../../xtask/tests/workflow_corpus.rs) requires the complete named [reviewed corpus](../../fuzz/corpus/workflow/).
+The [required corpus replay](../../xtask/tests/workflow_corpus.rs) requires the complete named [reviewed corpus](../../fuzz/seeds/workflow/).
 Independent expectations cover two-job workflows, dependencies, multiline scripts, annotated actions, checkout credential settings, Unicode, malformed job boundaries, and input without a jobs section.
 The corpus distinguishes dropped jobs from a self-consistent but incomplete projection.
 A production mutation that retains only the first job fails the independently stated declaration assertion and the dependency witness.

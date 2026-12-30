@@ -128,17 +128,15 @@ const ENGLISH_KEYS: [&str; 3] = ["term", "near", "why"];
 ///
 /// The vendored snapshot and its machine-written readings quote W3C and Unicode verbatim;
 /// `DEVELOPMENT-HISTORY.md` is an archival log of what was written at the time, and correcting a word there would make the record false.
-/// `fuzz/corpus/` is random bytes.
 ///
 /// The last three are this gate, the derivation it reads, and the release notes.
 /// A rejection notice has to be able to quote what it rejects: both modules document the defect they were written for by naming the misspelling, the truncated okurigana and the term each one stands for, and an entry saying which spelling was corrected has to name the one it replaced or it says nothing a reader can act on.
 /// A scan that could not tell a defect from the record of one would leave the gate unable to explain itself.
 /// `typos.toml` already excludes `CHANGELOG.md` for its own reasons; the rest of the exemption is narrow on purpose — it covers the two files a reviewer reading this gate is already reading, and nothing else.
-const EXEMPT: [&str; 8] = [
+const EXEMPT: [&str; 7] = [
     "spec/snapshot/",
     "spec/derived/",
     "spec/upstream/",
-    "fuzz/corpus/",
     "DEVELOPMENT-HISTORY.md",
     "CHANGELOG.md",
     "xtask/src/vocabulary.rs",
@@ -965,6 +963,15 @@ mod tests {
     };
     use crate::shared;
     use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn the_vocabulary_check_includes_every_fuzz_target_and_input() {
+        let excluded = super::EXEMPT
+            .into_iter()
+            .filter(|prefix| prefix.starts_with("fuzz/"))
+            .collect::<Vec<_>>();
+        assert_eq!(excluded, Vec::<&str>::new());
+    }
 
     #[test]
     fn construct_names_come_from_the_schema_branch_even_after_wide_text() {

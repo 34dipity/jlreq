@@ -7,7 +7,7 @@ The maintained [fuzz target](../../fuzz/fuzz_targets/rust_source.rs) imports thi
 It also checks native AST equality after printing with `quote::ToTokens` and reparsing, and that the printed tokens' byte ranges are valid UTF-8 boundaries.
 `quote` is an `xtask` development-only dependency for that replay, and the purity gate refuses it in normal and build declarations ([ADR 0044](../adr/0044-development-only-ast-printing.md)).
 
-The [reviewed corpus](../../fuzz/corpus/rust_source/) contains valid and invalid structure, generic and nested token groups, Unicode and raw identifiers, documentation and ordinary comments, raw literals, a byte order mark, and a shebang.
+The [reviewed corpus](../../fuzz/seeds/rust_source/) contains valid and invalid structure, generic and nested token groups, Unicode and raw identifiers, documentation and ordinary comments, raw literals, a byte order mark, and a shebang.
 The [replay test](../../xtask/tests/rust_source.rs) requires the complete named corpus and independently stated item kinds and identifiers.
 It rejects missing, added, renamed, or unexpectedly accepted corpus entries.
 `just test-ci` runs that replay as a workspace integration test.
