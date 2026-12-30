@@ -37,7 +37,6 @@ use std::path::Path;
 
 use crate::process;
 use crate::shared::{self, Gate};
-use crate::write;
 
 /// The name this gate is invoked by.
 const NAME: &str = "comments";
@@ -397,16 +396,12 @@ fn debt_free(path: &str) -> Option<&'static str> {
         .find(|directory| path.starts_with(directory))
 }
 
-/// The ledger and the ceiling `--bless` writes for `measured`, or why it refuses to.
-///
-/// It only lowers.
-/// It writes each file's count where that is no more than the file's row in `recorded`, drops every row whose file is not in `measured`, and writes the ceiling as the new total.
-/// It refuses a file whose count is above its row, a file with no row, a file under `DEBT_FREE`, and a total above `ceiling`, and then writes nothing.
+/// Report the reasons to reject a request for comment exceptions.
 fn bless(
     measured: &BTreeMap<String, usize>,
     recorded: &BTreeMap<String, usize>,
     ceiling: Option<usize>,
-) -> Result<(String, String), Vec<String>> {
+) -> Vec<String> {
     let mut refusals = Vec::new();
     for (path, count) in measured {
         if let Some(directory) = debt_free(path) {
@@ -435,74 +430,8 @@ fn bless(
             "{CEILING} holds no ceiling, and --bless lowers one rather than setting it"
         )),
     }
-    if refusals.is_empty() {
-        let ledger = render_ledger(measured).map_err(|error| vec![error.to_string()])?;
-        let rendered_ceiling = render_ceiling(total).map_err(|error| vec![error.to_string()])?;
-        Ok((ledger, rendered_ceiling))
-    } else {
-        Err(refusals)
-    }
-}
-
-/// The ledger as `--bless` writes it.
-fn render_ledger(measured: &BTreeMap<String, usize>) -> io::Result<String> {
-    let mut out = String::new();
-    render_ledger_into(&mut out, measured)?;
-    Ok(out)
-}
-
-fn render_ledger_into<W: fmt::Write + ?Sized>(
-    out: &mut W,
-    measured: &BTreeMap<String, usize>,
-) -> io::Result<()> {
-    serialize_ledger(out, measured)
-        .map_err(|error| io::Error::other(format!("{LEDGER}: formatting failed: {error}")))
-}
-
-fn serialize_ledger<W: fmt::Write + ?Sized>(
-    out: &mut W,
-    measured: &BTreeMap<String, usize>,
-) -> fmt::Result {
-    out.write_str(&header::Marker::Hash.header())?;
-    out.write_str(concat!(
-        "\n",
-        "# The comment debt, written by `cargo run -p xtask -- comments --bless` and checked by `cargo run -p xtask -- comments`.\n",
-        "#\n",
-        "# Every row counts the lines of one source file that hold a comment other than its documentation, its SPDX header and a directive a tool reads (docs/design/comments.md).\n",
-        "# A count may fall and never rise, a file with no row may hold no such line, a file that holds none has no row, and the total is xtask/ceilings/comment-debt.txt.\n",
-        "# --bless lowers a row, drops a row whose file holds no such line, and writes no row that rose and no new one.\n",
-        "# engines/haskell/ and proofs/ never have a row.\n",
-        "\n",
-        "[files]\n",
-    ))?;
-    for (path, count) in measured {
-        writeln!(out, "\"{path}\" = {count}")?;
-    }
-    Ok(())
-}
-
-/// The ceiling as `--bless` writes it.
-fn render_ceiling(total: usize) -> io::Result<String> {
-    let mut out = String::new();
-    render_ceiling_into(&mut out, total)?;
-    Ok(out)
-}
-
-fn render_ceiling_into<W: fmt::Write + ?Sized>(out: &mut W, total: usize) -> io::Result<()> {
-    serialize_ceiling(out, total)
-        .map_err(|error| io::Error::other(format!("{CEILING}: formatting failed: {error}")))
-}
-
-fn serialize_ceiling<W: fmt::Write + ?Sized>(out: &mut W, total: usize) -> fmt::Result {
-    out.write_str(&header::Marker::Hash.header())?;
-    out.write_str(concat!(
-        "\n",
-        "# The most lines of refused comments the tree may hold: the total of docs/comment-debt.toml.\n",
-        "# `cargo run -p xtask -- comments --bless` lowers it, and nothing raises it.\n",
-        "\n",
-    ))?;
-    writeln!(out, "{total}")?;
-    Ok(())
+    refusals.push(String::from("comments: removed `--bless`"));
+    refusals
 }
 
 /// Read the ledger's rows, and say what in it is not a row this gate can read.
@@ -604,9 +533,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     Ok(census.violations())
 }
 
-/// Write the lowered ledger and ceiling `--bless` asks for, or report why it may not.
+/// Explain why the gate cannot write exceptions.
 fn blessed(
-    root: &Path,
+    _root: &Path,
     census: &Census,
     recorded: &BTreeMap<String, usize>,
     ceiling: Option<usize>,
@@ -618,22 +547,7 @@ fn blessed(
         ));
         return Ok(refusals);
     }
-    let (ledger, bound) = match bless(&census.debt, recorded, ceiling) {
-        Ok(written) => written,
-        Err(refusals) => return Ok(refusals),
-    };
-    write::file(&root.join(LEDGER), ledger.as_bytes())?;
-    write::file(&root.join(CEILING), bound.as_bytes())?;
-    let dropped = recorded
-        .keys()
-        .filter(|path| !census.debt.contains_key(*path))
-        .count();
-    println!(
-        "{NAME}: wrote {LEDGER} and {CEILING}: {total} line(s) in {files} file(s), {dropped} row(s) dropped",
-        total = census.total(),
-        files = census.debt.len(),
-    );
-    Ok(Vec::new())
+    Ok(bless(&census.debt, recorded, ceiling))
 }
 
 #[cfg(test)]
@@ -653,6 +567,26 @@ mod tests {
         assert!(violations[0].starts_with("k.rs:1:"), "{violations:#?}");
         assert!(violations[1].starts_with("k.rs:3:"), "{violations:#?}");
         assert!(violations[0].contains("SPDX"));
+    }
+
+    #[test]
+    fn the_comment_gate_cannot_write_exception_files() {
+        let scratch = crate::write::Scratch::new(
+            "comments",
+            &[(super::LEDGER, "original"), (super::CEILING, "0\n")],
+        )
+        .expect("fixture");
+        let result = super::blessed(scratch.path(), &Census::default(), &rows(&[]), Some(0))
+            .expect("readable");
+        assert!(!result.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(scratch.path().join(super::LEDGER)).expect("ledger"),
+            "original"
+        );
+        assert_eq!(
+            std::fs::read_to_string(scratch.path().join(super::CEILING)).expect("limit"),
+            "0\n"
+        );
     }
 
     /// Expected counts by source file.
