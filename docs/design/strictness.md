@@ -11,7 +11,7 @@ Clippy and rustc refuse what a lint table can name.
 This gate refuses what one cannot: an `allow` that outlives the code it excused, a glob that lets another module add a name to this scope, an error that is a `String`, a catch-all over an enum this repository closes.
 
 Each shape is a kind.
-Every kind is declared once, in [`xtask/src/lints/kinds.rs`](../../xtask/src/lints/kinds.rs), with the label reports and ledgers name it by and the remedy a reader is told when it is found.
+[`xtask/src/lints/kinds.rs`](../../xtask/src/lints/kinds.rs) gives each kind a label, a family, and a remedy.
 Each belongs to one family of rules: one file under `xtask/src/lints/rules/`, which reads the syntax tree `syn` builds and reports every place its kinds occur.
 The tables at the end of this document list every kind, and the gate holds them to the code in both directions.
 Every label in them is a kind, and every kind has a row under its family's heading, with the code's remedy word for word and the status its family's file gives it.
@@ -24,45 +24,23 @@ A symbolic link anywhere git lists one is refused rather than followed, because 
 Every file must parse, and every file must be one some Cargo target compiles: reached from a package's target roots, as its manifest declares them and as Cargo discovers them, through `mod` declarations, their `#[path]`, and `include!` of a literal path.
 A file nothing compiles is Rust no build checks, and the one place a refused shape could be kept out of every other gate's sight.
 
-## Debt
+## Findings
 
-A kind is enforced once its family finds it, and pending until then.
-The debt the tree carried when a kind became enforced is written in [`docs/strictness/lints.toml`](../strictness/lints.toml): one table per enforced kind, and one row per file that still carries it, holding how many findings of that kind the file has.
-A table with no rows is a kind with no debt, and every finding of it is refused.
-The ledger's total is also written in [`xtask/ceilings/lints.txt`](../../xtask/ceilings/lints.txt), so debt growing is a number changing in a file of its own.
-
-The gate refuses:
-
-- a file with more findings of a kind than its row holds, naming each of them;
-- a row that holds more findings than its file has, because the room a fix made would otherwise be spent on the next finding;
-- an enforced kind with no table, and a table for a kind that is not enforced;
-- a ceiling that is not the ledger's total.
-
-Two commands write the ledger and the ceiling together, and each can only do what it is for.
-
-- `cargo run -p xtask -- lints --bless` writes only decreases.
-  It lowers every row the tree has fallen below and removes every row the tree has emptied.
-  It refuses when any file would hold more findings of a kind than its row does, a file with no row included, even while the kind's total falls, so a fix in one file never pays for a new finding in another.
-- `cargo run -p xtask -- lints --introduce <kind>` writes the table of a kind that has just become enforced, holding the findings of it the tree has today, and changes nothing else.
-  It is accepted only while the ledger has no table for that kind, so a kind's debt is recorded once, on the change that enforces it.
-
-Neither writes anything over a tree the gate could not read whole.
-`cargo run -p xtask -- lints --list` writes nothing: it prints every finding, recorded debt included, and then checks as the gate does.
-
-Debt moves between files only by hand.
-When a file is renamed, or code that carries debt moves to another file, the change edits the ledger itself: it moves the row, or the part of it that moved, to the file the code went to, and says so in its commit message.
-The total and the ceiling do not change, and the edit is a line of the diff a reviewer reads, rather than a side effect of a command that also lowered something else.
+Every finding of an enforced kind fails the check.
+The diagnostic names the file, line, rule, and remedy.
+`cargo run -p xtask -- lints --list` also prints the findings to standard output.
+Both commands leave the sources and settings unchanged.
+The gate checks `jlreq-core` for unfinished code and prohibited lint attributes, including in files Git has yet to track.
 
 ## Enforcing a kind
 
-Every family is one file, and the change that enforces a kind touches that file, the kind's fixtures and the kind's row, and nothing another family shares.
+Each family has one implementation file.
 
 1. Write the rule in the family's file, and list the kind in that file's `ENFORCED`.
-   A family reports only its own kinds, and only those it lists; the gate refuses any other report.
+   The gate rejects a report for a pending kind or a kind from another family.
 2. Add the kind's fixtures.
 3. Change the kind's status in its row below to `enforced`.
-4. Run `cargo run -p xtask -- lints --introduce <kind>` to record the debt the tree holds.
-   To record it again after the rule changes within the same change, delete the kind's table and lower the ceiling by what the table held, then introduce it again; the edit is in the change, where a reviewer reads it.
+4. Resolve every finding and run `just lints`.
 
 The remedies live in `kinds.rs` and are copied into the rows, and the gate refuses a row whose remedy differs.
 
@@ -79,23 +57,21 @@ For a rule that decides by where a file is, the fixture names the file it stands
 
 ## The lint tables
 
-rustc and Clippy refuse what the tables in force name: `[workspace.lints]` in `Cargo.toml`, the root `clippy.toml`, and the lint attributes of the facade's and the core's crate roots.
-The regime those tables are moving to is written in [`xtask/strict/lints.toml`](../../xtask/strict/lints.toml) and [`xtask/strict/clippy.toml`](../../xtask/strict/clippy.toml).
-`just strict-clippy` lints the workspace under it without enforcing it and counts what it finds, file by file and lint by lint, into [`docs/strictness/clippy.toml`](../strictness/clippy.toml), where a count may only fall.
-A setting moves into force once nothing it governs is counted any more, and [`xtask/src/strict.rs`](../../xtask/src/strict.rs) says how the gate holds that.
+The [workspace lint tables](../../Cargo.toml) set the levels for rustc, rustdoc, and Clippy.
+The root [Clippy configuration](../../clippy.toml) sets the thresholds and exceptions for tests.
+`just lint` runs Clippy on all targets with all features and again without default features.
+The fuzz workspace uses the same lint levels.
+The test suite checks both tables for agreement.
 
-The final table allows nine lints, each because it works against another part of the regime.
-The table carries no comment on a setting, so why each is allowed is written here.
+Production code forbids unchecked indexing and slicing.
+A local lint attribute cannot relax the prohibition.
+Tests may use indexing and slicing.
 
 - `module_name_repetitions`: the facade re-exports every public type at its crate root, where the module that repeated the name is gone, so the repetition is what names the type in its own module.
 - `multiple_crate_versions`: the shaping, segmentation and font-discovery stacks bring more than one version of some of their own dependencies, which this workspace cannot choose, and `cargo deny` holds the dependency graph instead.
 - `redundant_pub_crate`: `unreachable_pub` asks for `pub(crate)` on an item nothing outside the crate reaches, and this lint asks for the opposite inside a private module; the regime keeps the visibility that states the item's reach where it is written.
 - `option_if_let_else`, `manual_unwrap_or`, `manual_unwrap_or_default` and `manual_ok_err`: each rewrites a `match` into a combinator that the final `clippy.toml` disallows on `Result` (`map_or`, `map_or_else`, `unwrap_or`, `unwrap_or_default`, `ok`), or into closures that cannot `return` or use `?`.
 - `single_match_else` and `manual_let_else`: each rewrites a `match` into a form whose refuted arm cannot name what it refutes, `if let … else` or `let … else`, which cannot bind the error it drops, where the regime asks for every error to be named or propagated and for every variant to be matched by name.
-
-An `allow` has no debt, so each of these is in force already, taken ahead of the bans it pairs with, which stay in the shadow while they have debt.
-Five of them refused something before: `manual_unwrap_or`, `manual_unwrap_or_default` and `manual_ok_err` are lints Clippy warns of by default, and `single_match_else` and `manual_let_else` come with `pedantic`.
-Until the bans leave the shadow, `just lint` neither asks for the combinators the first three suggest nor refuses them.
 
 ## Attributes and redirects
 
@@ -104,7 +80,7 @@ The rules in [`xtask/src/lints/rules/attributes.rs`](../../xtask/src/lints/rules
 `include-redirect` reads one more file, [`docs/strictness/redirects.toml`](../strictness/redirects.toml): the redirects the tree may make, each a file and the repository path of the file it reaches, each written by hand.
 A pair belongs there only when targets that can share no library share a file, as the binaries and tests of the binary-only `jlreq-conformance` do.
 [`xtask/ceilings/redirects.txt`](../../xtask/ceilings/redirects.txt) holds the number of rows, and the gate stops on a row whose file makes no such redirect, so the allowlist says exactly what the tree does.
-Every other redirect is a finding like any other kind's, and its debt is held by the ledger.
+The gate rejects any redirect outside the list.
 
 | Kind | Refuses | Remedy | Status |
 |---|---|---|---|
@@ -170,25 +146,24 @@ The rules in [`xtask/src/lints/rules/jlreq.rs`](../../xtask/src/lints/rules/jlre
 
 | Kind | Refuses | Remedy | Status |
 |---|---|---|---|
-| `wildcard-over-our-own` | A catch-all arm, `_` or a bare binding, in a `match` whose arms name an enum its own crate declares, or an enum of another workspace crate while one of its variants goes unnamed, outside the arms `docs/wildcard-waivers.toml` waives. | Name the remaining variants. A catch-all arm over an enum this repository declares absorbs the next variant silently; over another workspace crate's non-exhaustive enum the compiler requires one, and it stays only beside an arm for every variant that enum has today. | enforced |
-| `direction-site` | A variant of the core's `WritingMode` named in the core's handwritten sources outside the items `docs/direction-sites.toml` lists. | Take the direction from the axis types, or record the site in the direction-site ledger with the reason it branches on the writing mode. A bare comparison against a writing mode is one more place deciding what inline means. | enforced |
-| `scalar-site` | `from_units` or `.units()`, the raw-value pair, in the core's handwritten sources or the facade's outside the core's `axis.rs`, the module ADR 0011's axis types are to be declared in, and outside the items `docs/scalar-sites.toml` lists. | Carry the quantity in its unit type, or record the site in the scalar-site ledger with the reason it is a bare integer. A raw scalar at a module or API boundary has lost its unit and its axis. | enforced |
+| `wildcard-over-our-own` | A catch-all arm, `_` or a bare binding, in a `match` whose arms name an enum its own crate declares, or an enum of another workspace crate while one of its variants goes unnamed. | Name the remaining variants. A catch-all arm over an enum this repository declares absorbs the next variant silently; over another workspace crate's non-exhaustive enum the compiler requires one, and it stays only beside an arm for every variant that enum has today. | enforced |
+| `direction-site` | A variant of the core's `WritingMode` named in the core's handwritten sources outside the items `docs/direction-sites.toml` lists. | Take the direction from the axis types, or document the branch and its rule in `docs/direction-sites.toml`. A bare comparison against a writing mode is one more place deciding what inline means. | enforced |
+| `scalar-site` | `from_units` or `.units()`, the raw-value pair, in the core's handwritten sources or the facade's outside the core's `axis.rs`, the module ADR 0011's axis types are to be declared in, and outside the items `docs/scalar-sites.toml` lists. | Keep the unit type, or explain the need for a raw number in `docs/scalar-sites.toml`. A raw scalar at a module or API boundary has lost its unit and its axis. | enforced |
 | `raw-geometry-scalar` | A field, parameter or return named `inline…`, `block…`, `…_extent`, `…_origin` or `advance` whose type carries a primitive integer, in the core's handwritten sources and the facade's logical modules; and a name `x`, `y`, `width` or `height` declared in the core's handwritten sources. | Use the axis-typed offset and extent types for positions and lengths. A raw `i32` or `i64` position can be added to one on the other axis, and nothing refuses it. | enforced |
 | `float-outside-units` | A floating-point literal, cast, `f32::` or `f64::` path, float-only method, or arithmetic on a float-typed binding, anywhere in the core package, or in the facade's sources outside `units.rs`, `units/` and test code; a float type in a signature is not one. | Convert between floating point and the fixed-point units only in `crates/jlreq/src/units.rs`. Floating point anywhere else makes a layout depend on rounding nobody can see. | enforced |
 | `spec-citation` | A `§` in documentation written apart from its address, or naming an address the grammar in `xtask/src/shared.rs` does not read or neither `spec/derived/rules.tsv` nor `spec/derived/anchors.tsv` holds. | Cite the specification as a `JLReq: §x.y` line of the item's documentation, naming an address `spec/derived/rules.tsv` or `spec/derived/anchors.tsv` holds. A citation that resolves to nothing is a claim nobody can check. | enforced |
-| `global-state` | A `static mut`, a `static` whose type can change behind a shared reference, and a static `thread_local!` declares, outside the ones `docs/global-state.toml` lists. | Pass the state explicitly. A `static mut`, a `static` with interior mutability or a `thread_local!` makes a layout depend on what ran before it. | enforced |
+| `global-state` | A `static mut`, a `static` whose type can change behind a shared reference, and a static `thread_local!` declares. | Pass the state explicitly. A `static mut`, a `static` with interior mutability or a `thread_local!` makes a layout depend on what ran before it. | enforced |
 
 The core is `crates/jlreq-core/`, and its handwritten sources are its `src/` outside `src/generated/`, which the generator writes.
 The facade's logical modules are its sources outside `font.rs` and `sfnt.rs`, which read font units, `units.rs` and `units/`, which convert into the fixed-point units, `verify.rs`, which checks the physical result, and `replay.rs` and `replay/`, which read and write a bundle's text and digest.
 Test code is inside an item marked `#[cfg(test)]` or `#[test]`.
 A catch-all's crate is told apart from its enum's by the package and by the part of it Cargo compiles the file in, so a test under `tests/` matching on its own package's enum is matching on another crate's.
 
-Four of these kinds are permitted at the places a register beside the sources names, and an occurrence anywhere else is a finding held to `docs/strictness/lints.toml` like any other kind's:
-[`docs/direction-sites.toml`](../direction-sites.toml) for `direction-site`, [`docs/scalar-sites.toml`](../scalar-sites.toml) for `scalar-site`, [`docs/global-state.toml`](../global-state.toml) for `global-state`, and [`docs/wildcard-waivers.toml`](../wildcard-waivers.toml) for `wildcard-over-our-own`.
+The gate checks [direction sites](../direction-sites.toml) and [scalar sites](../scalar-sites.toml) against the source.
+It reports mutable global state and prohibited catch-all arms directly.
 A row names a place by its file and the path of the items around the shape, joined by `::`, never by a line, and says how many times the place holds the shape.
 The gate refuses one more and one fewer alike, a row for a file the repository does not hold, and a second row for one place, so a row is lowered or removed in the change that takes an occurrence away.
-Each register's total is also a number of its own under `xtask/ceilings/`, and the two change together, by hand, in the change a reviewer reads; neither `--bless` nor `--introduce` writes them.
+Update the total under `xtask/ceilings/` in the same change as the register.
 
 - A direction site is a `rule`, which reads one of the rules `spec/derived/rules.tsv` marks direction-conditional and gives its address, or a `mapping`, which maps the inline and block axes onto a writing mode and gives the address of the section it follows.
-- A scalar site and a global static each say in a `reason` why the place needs what the rule refuses.
-- A waiver names the enum its arms are over, so a catch-all moved onto another enum in the same item is a new finding rather than a waived one, and the waivers only shrink.
+- A scalar site needs a `reason` that explains the use of a raw number.
