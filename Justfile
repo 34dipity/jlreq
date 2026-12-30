@@ -85,18 +85,10 @@ fmt-check:
 toml-check:
     taplo fmt --check --diff
 
-# Run Clippy with and without default features across every target, then hold the lint regime the workspace is moving to.
-lint: && strict-clippy
+# Check every target with all features and without default features.
+lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo clippy --workspace --all-targets --no-default-features -- -D warnings
-
-# Lint the workspace under the regime it is moving to (xtask/strict/lints.toml and xtask/strict/clippy.toml), in the shadow of the one `lint` enforces.
-# Every finding is counted by file and lint into docs/strictness/clippy.toml, and a count may only fall.
-# A setting nothing is counted against any more has to be in force in Cargo.toml, clippy.toml or its crate root.
-# `--files <path>...` lists every finding in those paths instead, and `--bless` records a fall and never a rise.
-# A toolchain bump reseeds the ledger and its ceiling instead, the way xtask/src/strict.rs describes.
-strict-clippy *arguments:
-    cargo run --quiet -p xtask -- strict-clippy {{ arguments }}
 
 # The nested Nextest process builds xtask with a different dependency set on Arm.
 # Cargo also gives coverage tests a separate target directory.

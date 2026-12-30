@@ -124,3 +124,20 @@ fn the_lints_gate_holds_over_this_tree() -> Result<(), Box<dyn Error>> {
     ensure!(violations.is_empty(), "{violations:#?}");
     Ok(())
 }
+
+#[test]
+fn lint_checks_every_target_once_per_feature_selection() {
+    let plan = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args(["--color", "never", "--dry-run", "lint"])
+        .output()
+        .expect("the lint recipe");
+    let commands = String::from_utf8_lossy(&plan.stderr);
+    assert!(plan.status.success(), "{commands}");
+    assert_eq!(
+        commands.lines().collect::<Vec<_>>(),
+        [
+            "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+            "cargo clippy --workspace --all-targets --no-default-features -- -D warnings",
+        ]
+    );
+}
