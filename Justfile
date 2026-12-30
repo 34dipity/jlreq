@@ -223,6 +223,10 @@ fuzz-check:
     just _fuzz-target rust_source 30
     just _fuzz-target workflow 30
 
+# Run the extended layout check for 15 minutes without starting the other targets.
+fuzz-layout:
+    just _fuzz-target high_level_layout 900
+
 # Keep tools from scanning build output.
 [private]
 _target-dir:
@@ -233,7 +237,7 @@ _target-dir:
 [private]
 _fuzz-target target seconds: _target-dir
     mkdir -p target/fuzz-corpus/{{ target }}
-    {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
+    cp fuzz/seeds/{{ target }}/* target/fuzz-corpus/{{ target }}/
     cargo +{{ nightly }} fuzz run {{ target }} target/fuzz-corpus/{{ target }} --fuzz-dir fuzz {{ if os() == "linux" { "--target x86_64-unknown-linux-gnu" } else { "" } }} -- -max_total_time={{ seconds }} -timeout=10
 
 # Each handwritten product must independently stay above both release thresholds. Generated
@@ -298,7 +302,7 @@ smt-selftest:
 # keeps the next run's budget spent on new shapes rather than on re-reaching old ones.
 fuzz-cmin target: _target-dir
     mkdir -p target/fuzz-corpus/{{ target }}
-    {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
+    cp fuzz/seeds/{{ target }}/* target/fuzz-corpus/{{ target }}/
     cargo +{{ nightly }} fuzz cmin {{ target }} target/fuzz-corpus/{{ target }}
 
 # Report what a fuzz corpus actually reaches, as an HTML line-and-region profile.
