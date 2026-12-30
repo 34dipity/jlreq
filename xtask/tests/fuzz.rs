@@ -353,6 +353,17 @@ fn flow_seeds_share_the_plan_and_lines() {
     assert_eq!(missing, [""; 0]);
 }
 
+#[test]
+fn layout_seeds_share_the_text_options_and_document() {
+    let missing = missing_decoder_calls(
+        "high_level_layout",
+        "layout_input",
+        &["split", "options", "indent", "stop", "document"],
+    )
+    .expect("the harness and lock source");
+    assert_eq!(missing, [""; 0]);
+}
+
 /// The compiler refuses an unused import, so these items show that the harness wraps its input and lays out text.
 #[test]
 fn the_font_harness_shapes_the_fonts_of_a_native_test() {
