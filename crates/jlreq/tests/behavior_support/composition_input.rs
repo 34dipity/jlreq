@@ -4,7 +4,9 @@
 //! Paragraph input, search limits and trace size shared by the harness and the behavior lock.
 
 #[cfg(test)]
-use jlreq_core::{Break, TabAlignment, TabStop};
+use jlreq_core::{
+    Alignment, Break, Paragraph, ParagraphBuilder, TabAlignment, TabStop, Widow, WritingMode,
+};
 use jlreq_core::{
     Cluster, CompositionLimits, Construct, Frame, InputError, Ruby, RubyKind, RubyRun, ShapedText,
     Size, Style,
@@ -117,7 +119,7 @@ pub(crate) fn shaped(data: &[u8]) -> Result<(ShapedText, usize), InputError> {
 }
 
 #[cfg(test)]
-pub(crate) fn breaks(source: &str, data: &[u8]) -> Vec<Break> {
+fn breaks(source: &str, data: &[u8]) -> Vec<Break> {
     if byte(data, 5) & 1 != 0 {
         return Vec::new();
     }
@@ -137,7 +139,7 @@ pub(crate) fn breaks(source: &str, data: &[u8]) -> Vec<Break> {
 }
 
 #[cfg(test)]
-pub(crate) fn tab(source: &str) -> Result<Option<TabStop>, InputError> {
+fn tab(source: &str) -> Result<Option<TabStop>, InputError> {
     source
         .contains('\t')
         .then(|| {
@@ -147,6 +149,44 @@ pub(crate) fn tab(source: &str) -> Result<Option<TabStop>, InputError> {
             )
         })
         .transpose()
+}
+
+#[cfg(test)]
+pub(crate) fn paragraph(
+    data: &[u8],
+    text: ShapedText,
+    constructs: Option<Construct>,
+) -> Result<ParagraphBuilder, InputError> {
+    let source = text.source();
+    let breaks = breaks(source, data);
+    let tabs = tab(source)?;
+    Ok(Paragraph::builder(
+        text,
+        jlreq_core::InlineExtent::from_units(match byte(data, 7) % 4 {
+            0 => 1,
+            1 => 1_000,
+            2 => 20_000,
+            _ => i32::MAX,
+        }),
+    )
+    .breaks(breaks)
+    .constructs(constructs)
+    .tab_stops(tabs)
+    .first_line_indent(jlreq_core::InlineExtent::from_units(
+        if byte(data, 8) & 1 == 0 { 0 } else { i32::MAX },
+    ))
+    .alignment(match byte(data, 9) % 4 {
+        0 => Alignment::Start,
+        1 => Alignment::Center,
+        2 => Alignment::End,
+        _ => Alignment::Justify,
+    })
+    .widow(Widow::MinimumClusters(u16::from(byte(data, 10))))
+    .writing_mode(if byte(data, 11) & 1 == 0 {
+        WritingMode::HorizontalTb
+    } else {
+        WritingMode::VerticalRl
+    }))
 }
 
 #[test]
@@ -200,4 +240,19 @@ fn breaks_follow_byte_offsets_and_a_tab_uses_the_character_stop() {
     assert_eq!(stop.position().units(), 2_000);
     assert_eq!(stop.alignment(), TabAlignment::Character('.'));
     assert_eq!(tab("木").expect("no tab"), None);
+}
+
+#[test]
+fn the_paragraph_preserves_the_frame_and_line_choices() {
+    let data = [2, 0, 3, 1, 1, 0, 0, 2, 0, 1, 2, 1];
+    let (text, _) = shaped(&data).expect("valid text");
+    let plan = paragraph(&data, text, None)
+        .expect("valid options")
+        .build()
+        .expect("valid paragraph");
+    assert_eq!(plan.text().frame(), Frame::Proportional);
+    assert_eq!(plan.line_extent().units(), 20_000);
+    assert_eq!(plan.writing_mode(), WritingMode::VerticalRl);
+    assert_eq!(plan.alignment(), Alignment::Center);
+    assert_eq!(plan.widow(), Widow::MinimumClusters(2));
 }

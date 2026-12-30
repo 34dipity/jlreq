@@ -4,7 +4,7 @@
 
 //! The committed fuzz seeds, each decoded the way its harness decodes it and recorded as one lock item.
 //!
-//! A seed is a byte string that means nothing until a harness reads it, so the reading is transcribed here from `fuzz/fuzz_targets/`, target by target.
+//! Each decoder shares its input preparation with the matching target under `fuzz/fuzz_targets/`.
 //! Where a harness asserts a property, this records the values the property is about instead, since the lock's question is whether the answer moved and not whether it is sound.
 //! The seeds live outside every published crate, so this module runs only inside the repository.
 
@@ -12,9 +12,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, Widow, WritingMode, replay};
+use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, replay};
 use jlreq_core::trace::{Categories, Trace};
-use jlreq_core::{Alignment, Composer, CompositionLimits, InputError, Paragraph};
+use jlreq_core::{Composer, CompositionLimits, InputError, Paragraph};
 
 use super::composition_input::byte;
 use super::{composition_input, flow_input, layout_input, replay_input};
@@ -26,7 +26,7 @@ use crate::{BehaviorError, Corpus};
 /// A seed's reading: its bytes in, its record out.
 type Decoder = fn(&[u8]) -> Result<Record, BehaviorError>;
 
-/// The harnesses whose seeds are locked, each with the decoder transcribed from it.
+/// Each locked harness and the function that records its answers.
 const HARNESSES: [(&str, Decoder); 4] = [
     ("composition", composition),
     ("high_level_layout", high_level_layout),
@@ -78,38 +78,8 @@ fn input_error(record: &mut Record, error: &InputError) {
 /// The paragraph a composition seed builds, or the refusal building it met.
 fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, InputError> {
     let (text, base_end) = composition_input::shaped(data)?;
-    let source = text.source();
-    let breaks = composition_input::breaks(source, data);
     let constructs = composition_input::structure(data, base_end)?;
-    let tabs = composition_input::tab(source)?;
-    Ok(Paragraph::builder(
-        text,
-        jlreq_core::InlineExtent::from_units(match byte(data, 7) % 4 {
-            0 => 1,
-            1 => 1_000,
-            2 => 20_000,
-            _ => i32::MAX,
-        }),
-    )
-    .breaks(breaks)
-    .constructs(constructs)
-    .tab_stops(tabs)
-    .first_line_indent(jlreq_core::InlineExtent::from_units(
-        if byte(data, 8) & 1 == 0 { 0 } else { i32::MAX },
-    ))
-    .alignment(match byte(data, 9) % 4 {
-        0 => Alignment::Start,
-        1 => Alignment::Center,
-        2 => Alignment::End,
-        _ => Alignment::Justify,
-    })
-    .widow(Widow::MinimumClusters(u16::from(byte(data, 10))))
-    .writing_mode(if byte(data, 11) & 1 == 0 {
-        WritingMode::HorizontalTb
-    } else {
-        WritingMode::VerticalRl
-    })
-    .build())
+    Ok(composition_input::paragraph(data, text, constructs)?.build())
 }
 
 /// `fuzz_targets/composition.rs`: one paragraph composed under the seed's limits and profile, and its full trace when it is small enough for the harness to take one.
