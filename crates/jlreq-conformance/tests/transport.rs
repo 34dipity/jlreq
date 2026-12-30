@@ -57,7 +57,7 @@ fn transport_regressions() -> io::Result<()> {
 
     assert_protocol_error("duplicate", &pair, "duplicate response id")?;
     assert_protocol_error("duplicate-key", &suite(1, None), "appears more than once")?;
-    assert_protocol_error("unknown", &pair, "unknown response id")?;
+    assert_protocol_error("unknown", &many, "unknown response id")?;
     assert_protocol_error("missing", &pair, "omitted 1 response(s): case-000001")?;
     assert_protocol_error(
         "extra-response",
@@ -66,7 +66,7 @@ fn transport_regressions() -> io::Result<()> {
     )?;
     assert_protocol_error(
         "huge-line",
-        &pair,
+        &many,
         "engine stdout message exceeds the 1048576 byte line limit",
     )?;
     assert_protocol_error("midway-stop", &many, "engine")?;
@@ -197,22 +197,13 @@ fn synthetic_engine(mode: &str) -> io::Result<()> {
             std::thread::park();
         },
         "invalid-utf8" | "ideographic-space" | "truncated-response" | "malformed-live"
-        | "partial-stall" => malformed_stdout(mode),
+        | "partial-stall" | "huge-line" | "unknown" => malformed_stdout(mode),
         "complete-then-fail" | "invalid-stderr" => {
             respond_to_input(ResponsePlan::Normal)?;
             if mode == "invalid-stderr" {
                 io::stderr().lock().write_all(b"\xff\x00")?;
             }
             Err(invalid_data("synthetic failure after complete responses"))
-        },
-        "huge-line" => {
-            let mut ignored = String::new();
-            let stdin = io::stdin();
-            let mut input = BufReader::new(stdin.lock());
-            input.read_line(&mut ignored)?;
-            drop(input);
-            let stdout = io::stdout();
-            stdout.lock().write_all(&vec![b'x'; OVERSIZE_MESSAGE_BYTES])
         },
         "stderr-flood" | "stderr-flood-fail" => {
             io::stderr()
@@ -239,11 +230,6 @@ fn synthetic_engine(mode: &str) -> io::Result<()> {
             )
         },
         "missing" => respond_to_input(ResponsePlan::OmitLast),
-        "unknown" => {
-            let mut line = String::new();
-            io::stdin().lock().read_line(&mut line)?;
-            write_response(&mut io::stdout().lock(), "unknown-case")
-        },
         "extra-response" => {
             let mut line = String::new();
             io::stdin().lock().read_line(&mut line)?;
@@ -265,6 +251,8 @@ fn malformed_stdout(mode: &str) -> io::Result<()> {
         write_response(&mut output, "case-000000")?;
     }
     let bytes: &[u8] = match mode {
+        "unknown" => return write_response(&mut output, "unknown-case"),
+        "huge-line" => return output.write_all(&vec![b'x'; OVERSIZE_MESSAGE_BYTES]),
         "invalid-utf8" => b"\xff\n",
         "ideographic-space" => "\u{3000}\n".as_bytes(),
         "malformed-live" => b"{\n",

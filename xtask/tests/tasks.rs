@@ -624,6 +624,17 @@ fn commands(recipe: &Recipe) -> io::Result<Vec<String>> {
 
 #[test]
 fn local_and_ci_tests_share_the_checks_after_the_workspace_run() {
+    let manifest = read("crates/jlreq-conformance/Cargo.toml").expect("runner manifest");
+    assert!(manifest.split("[[test]]").skip(1).any(|test| {
+        let fields: BTreeSet<_> = test
+            .lines()
+            .map(str::trim)
+            .take_while(|line| !line.starts_with('['))
+            .collect();
+        fields.contains("name = \"transport\"")
+            && fields.contains("path = \"tests/transport.rs\"")
+            && fields.contains("harness = false")
+    }));
     let source = read("Justfile").expect("Justfile");
     let list = recipes(&source);
     for (name, first) in [
