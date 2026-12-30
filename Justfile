@@ -812,34 +812,20 @@ _conform-engines:
 # POSIX shell only, like every recipe in this block.
 #
 # Explain one case's difference by JSON path; exits 1 when the answers differ.
-diffcase case *arguments: ocaml-build
-    cargo build --quiet -p jlreq-conformance --bins
+diffcase case *arguments: ocaml-build _sample-engine
     {{ diffcase_probe }} {{ case }} --engine {{ ocaml_engine }} --reference {{ sample_engine }} --suite crates/jlreq-conformance/suite.ndjson {{ arguments }}
 
 # The Rust sample engine every census and probe compares against, where `sample_engine` says.
 # `xtask engines --census-args` names this recipe as the one that builds it.
 [private]
 _sample-engine:
-    cargo build --quiet -p jlreq-conformance --bins
+    cargo build --quiet -p jlreq-conformance --bins --target-dir target
 
 # The selected manifest names the build recipe and executable.
 # The OCaml probe supplies the common request stream.
 # Compare responses by request ID and retain each mismatch with its first differing field.
 census-engine engine kind: ocaml-build _sample-engine
-    #!/bin/sh
-    set -eu
-    engine={{ quote(engine) }}
-    kind={{ quote(kind) }}
-    build=$(just _manifest "$engine" build)
-    executable=$(just _manifest "$engine" executable)
-    just "$build"
-    selected="{{ census_dir }}/selected/$engine"
-    mkdir -p "$selected"
-    requests="$selected/$kind.requests.ndjson"
-    {{ census_probe }} generate "$kind" > "$requests"
-    "$executable" < "$requests" > "$selected/$kind.$engine.raw"
-    {{ sample_engine }} < "$requests" > "$selected/$kind.rust.raw"
-    cargo run --quiet -p xtask -- census "$requests" "$selected/$kind.rust.raw" "$selected/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff"
+    cargo run --quiet -p xtask -- census-engine {{ quote(engine) }} {{ quote(kind) }} {{ quote(census_probe) }}
 
 # Compare the OCaml engine with the Rust sample engine.
 census kind:

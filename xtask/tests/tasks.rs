@@ -998,20 +998,31 @@ fn the_document_sequence_limits_comparisons_to_the_requested_peers() {
 }
 
 #[test]
-fn a_single_engine_comparison_keeps_its_inputs_out_of_the_full_census() {
+fn single_comparisons_use_the_declared_sample_and_probe() {
     let source = read("Justfile").expect("Justfile");
     let recipes = recipes(&source);
     let single = recipes.get("census-engine").expect("single comparison");
-    let files = [
-        r#"selected="{{ census_dir }}/selected/$engine""#,
-        r#"mkdir -p "$selected""#,
-        r#"requests="$selected/$kind.requests.ndjson""#,
-        r#"{{ census_probe }} generate "$kind" > "$requests""#,
-        r#""$executable" < "$requests" > "$selected/$kind.$engine.raw""#,
-        r#"{{ sample_engine }} < "$requests" > "$selected/$kind.rust.raw""#,
-        r#"cargo run --quiet -p xtask -- census "$requests" "$selected/$kind.rust.raw" "$selected/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff""#,
-    ];
-    assert!(single.body.ends_with(&files.map(str::to_owned)));
+    assert_eq!(single.dependencies, ["ocaml-build", "_sample-engine"]);
+    assert_eq!(
+        single.body,
+        [
+            "cargo run --quiet -p xtask -- census-engine {{ quote(engine) }} {{ quote(kind) }} {{ quote(census_probe) }}"
+        ]
+    );
+    let sample = recipes.get("_sample-engine").expect("Rust engine");
+    assert_eq!(
+        sample.body,
+        ["cargo build --quiet -p jlreq-conformance --bins --target-dir target"]
+    );
+    for name in ["diffcase", "conform"] {
+        let recipe = recipes.get(name).expect("probe recipe");
+        assert!(
+            recipe
+                .dependencies
+                .iter()
+                .any(|step| step == "_sample-engine")
+        );
+    }
 }
 
 #[test]
