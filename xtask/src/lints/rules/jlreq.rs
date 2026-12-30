@@ -2277,9 +2277,8 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Check, Cited, DIRECTION_SITES, GLOBAL_STATE, Inventory, Rules, SCALAR_SITES,
-        WILDCARD_WAIVERS, address_after, cited, crate_name, group, parse_register, raw_integer,
-        read_ceiling, read_register,
+        Check, Cited, DIRECTION_SITES, Inventory, Rules, SCALAR_SITES, address_after, cited,
+        crate_name, group, parse_register, raw_integer, read_ceiling, read_register,
     };
     use crate::lints::{Kind, Source, Tree};
     use crate::write::Scratch;
@@ -2885,16 +2884,28 @@ mod tests {
                 at(10, "this `[[site]]` has no `rule`"),
             ]
         );
-        let waiver = parse_register(
-            &WILDCARD_WAIVERS,
-            "[[waiver]]\nfile = \"a.rs\"\nitem = \"\"\narms = 1\n",
+    }
+
+    #[test]
+    fn scalar_sites_require_a_reason_and_a_readable_count() {
+        let errors = parse_register(
+            &SCALAR_SITES,
+            "[[site]]\nfile = \"a.rs\"\nitem = \"draw\"\nuses = 1\n",
         )
-        .expect_err("refused");
+        .expect_err("missing reason");
         assert_eq!(
-            waiver,
-            ["docs/wildcard-waivers.toml:1: this `[[waiver]]` has no `over`"]
+            errors,
+            ["docs/scalar-sites.toml:1: this `[[site]]` has no `reason`"]
         );
-        let rows = parse_register(&GLOBAL_STATE, "# None yet.\n").expect("read");
+        let scratch = repository(
+            "lints-scalar-count",
+            &[("xtask/ceilings/scalar-sites.txt", "# Ceiling.\n\n4\n")],
+        );
+        assert_eq!(
+            read_ceiling(&SCALAR_SITES, scratch.path()).expect("read"),
+            (4, 3)
+        );
+        let rows = parse_register(&SCALAR_SITES, "# None yet.\n").expect("read");
         assert_eq!(rows, []);
     }
 
@@ -2905,7 +2916,6 @@ mod tests {
             &[
                 ("docs/scalar-sites.toml", "[[site]]\nuses = many\n"),
                 ("xtask/ceilings/scalar-sites.txt", "# Ceiling.\n1\n2\n"),
-                ("xtask/ceilings/global-state.txt", "# Ceiling.\n\n4\n"),
             ],
         );
         let error = read_register(&SCALAR_SITES, scratch.path()).expect_err("refused");
@@ -2921,10 +2931,6 @@ mod tests {
             ceiling.to_string(),
             "xtask/ceilings/scalar-sites.txt: holds comment lines and one number, and `2` is not \
              that"
-        );
-        assert_eq!(
-            read_ceiling(&GLOBAL_STATE, scratch.path()).expect("read"),
-            (4, 3)
         );
         assert_eq!(
             read_ceiling(&DIRECTION_SITES, scratch.path()).expect("read"),
