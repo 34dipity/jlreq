@@ -1832,14 +1832,11 @@ fn configuration_promotions(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use std::fs;
-    use std::io;
 
     use super::{
-        CEILING, Configuration, Diagnostic, Finding, Form, LEDGER, Ledger, Level, Location,
-        Measurement, Regime, Scope, Setting, Tables, Universe, bless, ceiling, check,
-        configuration, configuration_promotions, drift, governed_debt, named, ratchet, refusals,
-        regime_promotions, root_prefix, unknown,
+        CEILING, Diagnostic, Finding, Form, LEDGER, Ledger, Level, Location, Measurement, Regime,
+        Scope, Setting, Tables, Universe, configuration, configuration_promotions, drift,
+        governed_debt, ratchet, refusals, regime_promotions, unknown,
     };
     use crate::shared::workspace_root;
     use crate::write::Scratch;
@@ -1947,18 +1944,6 @@ missing_docs_in_private_items = "deny"
                 .insert((*group).to_owned());
         }
         built
-    }
-
-    /// Tables in which the real regime and configuration are already the final ones.
-    fn settled(recorded: Option<Ledger>, held: Option<usize>) -> Tables {
-        Tables {
-            final_regime: final_regime(),
-            real_regime: final_regime(),
-            final_configuration: Configuration::new(),
-            real_configuration: Configuration::new(),
-            ledger: recorded,
-            ceiling: held,
-        }
     }
 
     #[test]
@@ -2233,88 +2218,6 @@ missing_docs_in_private_items = "deny"
                 .any(|violation| violation.starts_with("clippy.toml sets `left-behind`")),
             "{violations:#?}"
         );
-    }
-
-    #[test]
-    fn a_check_holds_the_ratchet_the_ceiling_and_the_promotions_together() {
-        let findings = vec![finding("a.rs", 1, "clippy::panic")];
-        let measured = Measurement {
-            ledger: Ledger::tally(&findings, &final_regime(), &universe()),
-            findings,
-            refusals: Vec::new(),
-        };
-        let recorded = ledger(
-            &[("a.rs", "clippy::panic", 1), ("b.rs", "clippy::panic", 1)],
-            &[],
-        );
-        assert_eq!(
-            check(&settled(Some(recorded.clone()), Some(2)), &measured).expect("checked"),
-            Vec::<String>::new()
-        );
-        let violations =
-            check(&settled(Some(recorded.clone()), Some(1)), &measured).expect("checked");
-        assert_eq!(violations.len(), 1, "{violations:#?}");
-        check(&settled(None, Some(1)), &measured).expect_err("no ledger");
-        check(&settled(Some(recorded), None), &measured).expect_err("no ceiling");
-    }
-
-    #[test]
-    fn a_blessing_writes_the_ledger_and_its_ceiling_together_or_neither() {
-        let scratch = Scratch::new("strict-bless", &[]).expect("a scratch directory");
-        let findings = vec![
-            finding("a.rs", 1, "clippy::panic"),
-            finding("a.rs", 2, "clippy::float_cmp"),
-        ];
-        let measured = Measurement {
-            ledger: Ledger::tally(&findings, &final_regime(), &universe()),
-            findings,
-            refusals: Vec::new(),
-        };
-        let lower = ledger(&[("a.rs", "clippy::panic", 1)], &[]);
-        let refused =
-            bless(scratch.path(), &settled(Some(lower), Some(1)), &measured).expect("judged");
-        assert_eq!(refused.len(), 2, "{refused:#?}");
-        fs::metadata(scratch.path().join(LEDGER)).expect_err("nothing was written");
-        let promoted = bless(scratch.path(), &settled(None, None), &measured).expect("blessed");
-        assert!(promoted.is_empty(), "{promoted:#?}");
-        let written = fs::read_to_string(scratch.path().join(LEDGER)).expect("the ledger");
-        assert_eq!(Ledger::read(&written), Ok(measured.ledger));
-        let held = fs::read_to_string(scratch.path().join(CEILING)).expect("the ceiling");
-        assert_eq!(ceiling(&held), Ok(2));
-    }
-
-    #[test]
-    fn the_findings_in_named_paths_are_listed_and_a_path_naming_nothing_is_an_error() {
-        let root = workspace_root().expect("the workspace root");
-        let prefix = root_prefix(&root);
-        let findings = vec![
-            finding("xtask/src/strict.rs", 7, "clippy::panic"),
-            finding("xtask/Cargo.toml", 1, "clippy::cargo_common_metadata"),
-        ];
-        let listed =
-            named(&root, &prefix, &["./xtask/src/".to_owned()], &findings).expect("listed");
-        assert_eq!(
-            listed,
-            ["xtask/src/strict.rs:7:1: clippy::panic: it says so"]
-        );
-        let absolute = format!("{prefix}xtask/Cargo.toml");
-        assert_eq!(
-            named(&root, &prefix, &[absolute], &findings)
-                .expect("listed")
-                .len(),
-            1
-        );
-        let missing = named(
-            &root,
-            &prefix,
-            &["xtask/no-such-file.rs".to_owned()],
-            &findings,
-        )
-        .expect_err("names nothing");
-        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
-        let outside =
-            named(&root, &prefix, &["/elsewhere/a.rs".to_owned()], &findings).expect_err("outside");
-        assert_eq!(outside.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

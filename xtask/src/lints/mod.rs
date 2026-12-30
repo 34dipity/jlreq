@@ -448,6 +448,11 @@ mod tests {
         );
     }
 
+    #[test]
+    fn lint_allowances_are_rejected() {
+        check_clippy("#[allow(dead_code)] fn unused() {}", Some("#[allow"));
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
