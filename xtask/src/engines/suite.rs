@@ -60,6 +60,15 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
     Ok(selected)
 }
 
+fn completed(report: &str) -> bool {
+    report.lines().any(|line| {
+        line.strip_prefix("test result: ok. ")
+            .and_then(|rest| rest.split_once(" passed;"))
+            .and_then(|(count, _)| count.parse::<usize>().ok())
+            .is_some_and(|count| count > 0)
+    })
+}
+
 fn run(args: &[String]) -> io::Result<Vec<String>> {
     let [name, number] = args else {
         return Err(input("usage: engine-milestone ENGINE NUMBER"));
@@ -96,8 +105,10 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
     let result = process::cargo(&root, &wire, &[("JLREQ_TEST_ENGINE", engine.as_os_str())])?;
     print!("{}", result.stdout_text()?);
     eprint!("{}", result.stderr_text()?);
-    if !result.succeeded() {
-        return Err(io::Error::other("engine protocol tests failed"));
+    if !result.succeeded() || !completed(result.stdout_text()?) {
+        return Err(io::Error::other(
+            "no engine protocol tests passed or a test failed",
+        ));
     }
     let mut runner = ["run", "--quiet", "-p", "jlreq-conformance", "--", "run"]
         .map(OsStr::new)
@@ -111,7 +122,20 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::select;
+    use super::{completed, select};
+
+    #[test]
+    fn require_a_protocol_test_to_pass() {
+        assert!(completed(
+            "running 203 tests\n...\ntest result: ok. 203 passed; 0 failed; 1 ignored;"
+        ));
+        assert!(!completed(
+            "test result: ok. 0 passed; 0 failed; 1 ignored;"
+        ));
+        assert!(!completed("test result: FAILED. 1 passed; 1 failed;"));
+        assert!(!completed("test result: ok. 1 filtered out;"));
+        assert!(!completed(""));
+    }
 
     #[test]
     fn milestones_match_top_level_ids_once_in_suite_order() {
