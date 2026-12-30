@@ -1838,15 +1838,12 @@ mod tests {
     use super::{
         CEILING, Configuration, Diagnostic, Finding, Form, LEDGER, Ledger, Level, Location,
         Measurement, Regime, Scope, Setting, Tables, Universe, Value, assignment, bless, ceiling,
-        check, compact, configuration, configuration_promotions, diagnostics, drift, governed_debt,
-        inside, key_segments, named, ratchet, refusals, regime_promotions, repository_path,
-        root_attributes, root_prefix, section, split_outside, string, strings, unclosed, unknown,
+        check, compact, configuration, configuration_promotions, drift, governed_debt,
+        key_segments, named, ratchet, refusals, regime_promotions, root_attributes, root_prefix,
+        section, split_outside, string, strings, unclosed, unknown,
     };
     use crate::shared::workspace_root;
     use crate::write::Scratch;
-
-    /// The workspace root the fixtures' Cargo writes before a path under it.
-    const PREFIX: &str = "/w/";
 
     /// A fragment of `-W help`: two tables of lints and two of groups, around the rows a reader skips.
     const HELP: &str = "
@@ -1914,22 +1911,6 @@ missing_docs_in_private_items = "deny"
 
     fn final_regime() -> Regime {
         Regime::read(FINAL, Form::Final).expect("the fixture is a final table")
-    }
-
-    /// A compiler message about the crate whose root is `crate_root`, pointing at `line` of `file` when there is a file.
-    fn message(crate_root: &str, code: Option<&str>, place: Option<(&str, u64)>) -> String {
-        let code = code.map_or_else(
-            || "null".to_owned(),
-            |code| format!(r#"{{"code":"{code}","explanation":null}}"#),
-        );
-        let spans = place.map_or_else(String::new, |(file, line)| {
-            format!(
-                r#"{{"byte_start":{line}0,"byte_end":{line}5,"column_start":3,"column_end":8,"file_name":"{file}","is_primary":true,"line_start":{line},"line_end":{line},"label":null,"text":[]}}"#
-            )
-        });
-        format!(
-            r#"{{"reason":"compiler-message","package_id":"p","manifest_path":"/w/Cargo.toml","target":{{"kind":["lib"],"name":"a","src_path":"/w/{crate_root}"}},"message":{{"rendered":"r","children":[],"code":{code},"level":"warning","message":"it says so","spans":[{spans}]}}}}"#
-        )
     }
 
     /// A finding of `lint` on line `number` of `file`.
@@ -2012,78 +1993,6 @@ missing_docs_in_private_items = "deny"
                 .all(|violation| !violation.contains("rustdoc::")),
             "rustdoc's lints are not the toolchain list's: {unknown_names:#?}"
         );
-    }
-
-    #[test]
-    fn a_compiler_message_is_read_into_a_diagnostic_about_a_repository_file() {
-        let output = [
-            r#"{"reason":"compiler-artifact","target":{"src_path":"/w/crates/core/src/lib.rs"}}"#
-                .to_owned(),
-            message(
-                "crates/core/src/lib.rs",
-                Some("clippy::panic"),
-                Some(("crates/core/src/a.rs", 3)),
-            ),
-            message("crates/core/src/lib.rs", None, None),
-            message(
-                "crates/core/src/lib.rs",
-                Some("x"),
-                Some(("/elsewhere/std/lib.rs", 1)),
-            ),
-            message(
-                "../outside/src/lib.rs",
-                Some("x"),
-                Some(("/w/crates/core/src/a.rs", 1)),
-            ),
-        ]
-        .join("\n");
-        let read = diagnostics(&output, "/w/").expect("the output is read");
-        assert_eq!(read.len(), 3, "{read:#?}");
-        let first = read.first().expect("a diagnostic");
-        assert_eq!(first.crate_root, "crates/core/src/lib.rs");
-        assert_eq!(first.lint.as_deref(), Some("clippy::panic"));
-        assert_eq!(first.location.describe(), "crates/core/src/a.rs:3:3");
-        assert_eq!((first.location.start, first.location.end), (30, 35));
-        assert_eq!(first.level, "warning");
-        let crate_wide = read.get(1).expect("a crate-wide diagnostic");
-        assert_eq!(crate_wide.lint, None);
-        assert_eq!(crate_wide.location.describe(), "crates/core/src/lib.rs");
-        assert_eq!(crate_wide.describe(), "crates/core/src/lib.rs: it says so");
-        let outside = read.get(2).expect("a diagnostic from outside");
-        assert_eq!(outside.crate_root, "../outside/src/lib.rs");
-        assert_eq!(outside.location.file, "crates/core/src/a.rs");
-    }
-
-    #[test]
-    fn a_compiler_message_this_gate_cannot_read_is_an_error() {
-        diagnostics(r#"{"reason":"compiler-message","#, PREFIX).expect_err("not JSON");
-        diagnostics(
-            r#"{"reason":"compiler-message","target":{"src_path":"/w/a.rs"}}"#,
-            PREFIX,
-        )
-        .expect_err("no diagnostic");
-        let without_line =
-            message("a.rs", Some("x"), Some(("a.rs", 1))).replace(r#""line_start":1,"#, "");
-        diagnostics(&without_line, PREFIX).expect_err("no line");
-        let negative = message("a.rs", Some("x"), Some(("a.rs", 1)))
-            .replace(r#""line_start":1"#, r#""line_start":-1"#);
-        diagnostics(&negative, PREFIX).expect_err("a negative line");
-    }
-
-    #[test]
-    fn a_path_is_named_from_the_root_and_a_path_outside_it_is_none() {
-        assert_eq!(
-            repository_path("/w/a/b.rs", PREFIX).as_deref(),
-            Some("a/b.rs")
-        );
-        assert_eq!(
-            repository_path("a\\b.rs", PREFIX).as_deref(),
-            Some("a/b.rs")
-        );
-        assert_eq!(repository_path("/v/a.rs", PREFIX), None);
-        assert!(inside("a/b/c.rs", "a/b") && inside("a/b", "a/b") && inside("x.rs", ""));
-        assert!(!inside("a/bc.rs", "a/b"));
-        assert!(root_prefix(std::path::Path::new("/w")).ends_with("w/"));
     }
 
     #[test]

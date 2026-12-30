@@ -131,7 +131,7 @@ fn lint_checks_every_target_once_per_feature_selection() {
         .args(["--color", "never", "--dry-run", "lint"])
         .output()
         .expect("the lint recipe");
-    let commands = String::from_utf8_lossy(&plan.stderr);
+    let commands = std::str::from_utf8(&plan.stderr).expect("UTF-8 commands");
     assert!(plan.status.success(), "{commands}");
     assert_eq!(
         commands.lines().collect::<Vec<_>>(),
