@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 # The redirects the `include-redirect` lint allows (docs/design/strictness.md): each table names a file and the file it reaches through `include!` or `#[path]`, both as repository paths.
-# `cargo run -p xtask -- lints` refuses every other redirect, and docs/strictness/lints.toml holds the ones the tree still makes as debt.
 #
 # A pair belongs here only when targets that can share no library share a file.
 # `jlreq-conformance` is a binary-only product, so a library target would publish what its binaries and tests share as API; its sample engine and two of its tests compile one protocol file, and the protocol-parser fuzz target compiles the validation its runner does.
