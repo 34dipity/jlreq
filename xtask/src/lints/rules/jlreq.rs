@@ -65,7 +65,7 @@ impl Check for Rules {
         let mut found = Vec::new();
         found.extend(direction_sites(tree, &surveys, &inventory)?);
         found.extend(scalar_sites(tree, &surveys)?);
-        found.extend(global_state(tree, &surveys)?);
+        found.extend(global_state(&surveys));
         found.extend(wildcards(tree, &surveys, &context)?);
         for survey in &surveys {
             found.extend(raw_geometry(survey));
@@ -1594,8 +1594,8 @@ struct Register {
     table: &'static str,
     /// A field that is part of what a row names, besides `file` and `item`.
     detail: Option<&'static str>,
-    /// The field saying how many times the place holds the shape, when it may hold it more than once.
-    count: Option<&'static str>,
+    /// The field that counts occurrences at a site.
+    count: &'static str,
     /// Every other field a row must have.
     fields: &'static [&'static str],
     /// What the shape is called, counted.
@@ -1609,7 +1609,7 @@ const DIRECTION_SITES: Register = Register {
     ceiling: "xtask/ceilings/direction-sites.txt",
     table: "site",
     detail: None,
-    count: Some("names"),
+    count: "names",
     fields: &["kind", "rule"],
     noun: "writing-mode variant(s)",
 };
@@ -1621,21 +1621,9 @@ const SCALAR_SITES: Register = Register {
     ceiling: "xtask/ceilings/scalar-sites.txt",
     table: "site",
     detail: None,
-    count: Some("uses"),
+    count: "uses",
     fields: &["reason"],
     noun: "use(s) of the raw-value pair",
-};
-
-/// The global-state register.
-const GLOBAL_STATE: Register = Register {
-    kind: Kind::GlobalState,
-    path: "docs/global-state.toml",
-    ceiling: "xtask/ceilings/global-state.txt",
-    table: "static",
-    detail: None,
-    count: None,
-    fields: &["reason"],
-    noun: "global static(s)",
 };
 
 /// The register of catch-all arms not yet named out.
@@ -1645,7 +1633,7 @@ const WILDCARD_WAIVERS: Register = Register {
     ceiling: "xtask/ceilings/wildcard-waivers.txt",
     table: "waiver",
     detail: Some("over"),
-    count: Some("arms"),
+    count: "arms",
     fields: &[],
     noun: "catch-all arm(s)",
 };
@@ -1759,7 +1747,7 @@ fn parse_register(register: &Register, text: &str) -> Result<Vec<Row>, Vec<Strin
     let required: Vec<&str> = ["file", "item"]
         .into_iter()
         .chain(register.detail)
-        .chain(register.count)
+        .chain([register.count])
         .chain(register.fields.iter().copied())
         .collect();
     for row in &rows {
@@ -1820,7 +1808,7 @@ fn write_field<'a>(
     name: &'a str,
     value: &'a str,
 ) -> Result<(), FieldRefusal<'a>> {
-    let written = if register.count == Some(name) {
+    let written = if register.count == name {
         match value.parse::<usize>() {
             Ok(count) if count > 0 => {
                 row.count = count;
@@ -2125,16 +2113,27 @@ fn scalar_sites(tree: &Tree<'_>, surveys: &[Survey<'_>]) -> io::Result<Vec<Findi
     Ok(found)
 }
 
-/// Every `global-state` finding: a global static anywhere outside the ones `docs/global-state.toml` lists, and every row of it that does not hold.
-fn global_state(tree: &Tree<'_>, surveys: &[Survey<'_>]) -> io::Result<Vec<Finding>> {
-    let register = &GLOBAL_STATE;
+/// Report each occurrence with the full path of its enclosing item.
+fn source_findings(kind: Kind, measured: &Measured) -> Vec<Finding> {
+    let mut found = Vec::new();
+    for (key, occurrences) in measured {
+        found.extend(occurrences.iter().map(|occurrence| Finding {
+            file: key.file.clone(),
+            line: occurrence.line,
+            kind,
+            message: format!("{}: {}", occurrence.text, key.place()),
+        }));
+    }
+    found
+}
+
+/// Report mutable global state in each source file.
+fn global_state(surveys: &[Survey<'_>]) -> Vec<Finding> {
     let mut measured = Measured::new();
     for survey in surveys {
         places(survey.path(), &survey.shapes.statics, &mut measured);
     }
-    let (rows, mut found) = held(register, tree, &measured)?;
-    found.extend(empty_reasons(register, &rows));
-    Ok(found)
+    source_findings(Kind::GlobalState, &measured)
 }
 
 /// A finding for every row of `register` whose reason says nothing.
@@ -2625,16 +2624,13 @@ mod tests {
             ]
         );
         assert!(
-            found[5].ends_with(
-                "xtask/src/statics.rs::f::INNER holds 1 global static(s), and \
-                 docs/global-state.toml permits 0"
-            ),
+            found[5].ends_with("xtask/src/statics.rs::f::INNER"),
             "{found:#?}"
         );
     }
 
     #[test]
-    fn a_global_static_the_register_lists_with_a_reason_is_permitted() {
+    fn a_recorded_static_is_still_reported_at_its_source() {
         let register = "[[static]]\nfile = \"crates/x/src/lib.rs\"\nitem = \"NEXT\"\nreason = \"Minted once per process.\"\n\n[[static]]\nfile = \"crates/x/src/lib.rs\"\nitem = \"COUNT\"\nreason = \"\"\n";
         let scratch = repository(
             "lints-global-state",
@@ -2652,11 +2648,9 @@ mod tests {
         assert_eq!(
             found,
             [
-                "crates/x/src/lib.rs:3: global-state: `MORE`, a `static mut`: \
-                 crates/x/src/lib.rs::MORE holds 1 global static(s), and docs/global-state.toml \
-                 permits 0",
-                "docs/global-state.toml:6: global-state: a row says why its place is permitted, \
-                 and this `reason` is empty",
+                "crates/x/src/lib.rs:2: global-state: `COUNT`, a `static mut`: crates/x/src/lib.rs::COUNT",
+                "crates/x/src/lib.rs:3: global-state: `MORE`, a `static mut`: crates/x/src/lib.rs::MORE",
+                "crates/x/src/lib.rs:1: global-state: `NEXT`, a `static` of a `AtomicU64`: crates/x/src/lib.rs::NEXT",
             ]
         );
     }
