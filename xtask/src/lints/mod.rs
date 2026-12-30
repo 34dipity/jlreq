@@ -305,15 +305,9 @@ fn execute(root: &Path, request: Request) -> io::Result<Vec<String>> {
     }
     violations.extend(catalogue::violations(root)?);
     if let Some((ledger, ceiling)) = &standing {
-        violations.extend(ledger::compare(
-            &measured,
-            &scanned.findings,
-            ledger::Standing {
-                ledger,
-                ceiling,
-                enforced: &enforced,
-            },
-        ));
+        for finding in &scanned.findings {
+            violations.push(format!("{finding}. {}", finding.kind.remedy()));
+        }
         println!(
             "lints: read {files} Rust file(s); {found} finding(s) of the {enforced} enforced \
              kind(s) out of {all}; {LEDGER} holds {held} against a ceiling of {ceiling}",
@@ -658,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_is_held_to_its_ledger_and_the_catalogue_is_held_even_where_it_is_missing() {
+    fn an_exception_record_cannot_hide_an_enforced_finding() {
         let scratch = repository(
             "lints-check",
             "# Debt.\n\n[allow-attribute]\n\"k/src/lib.rs\" = 1\n\n[glob-import]\n\"k/src/a.rs\" = 1\n",
@@ -670,14 +664,9 @@ mod tests {
             text.contains("k/src/lib.rs:3: glob-import: `use std::io::*`"),
             "{text}"
         );
-        assert!(
-            text.contains(
-                "k/src/lib.rs: 1 `glob-import` finding(s), and docs/strictness/lints.toml holds 0."
-            ),
-            "{text}"
-        );
+        assert!(text.contains("k/src/a.rs:1: glob-import: `use super::*`"));
         assert!(!text.contains("io::prelude"), "{text}");
-        assert!(!text.contains("allow-attribute finding"), "{text}");
+        assert!(text.contains("k/src/lib.rs:1: allow-attribute:"), "{text}");
         assert!(text.contains("docs/design/strictness.md"), "{text}");
     }
 

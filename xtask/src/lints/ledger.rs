@@ -156,15 +156,6 @@ impl Ledger {
         self.tables.values().flat_map(BTreeMap::values).sum()
     }
 
-    /// The count `kind` holds for `file`, zero when there is no row.
-    fn holding(&self, kind: Kind, file: &str) -> usize {
-        self.tables
-            .get(&kind)
-            .and_then(|rows| rows.get(file))
-            .copied()
-            .unwrap_or(0)
-    }
-
     /// The ledger file this ledger is: its preamble, then each table in catalogue order with its rows in path order.
     pub(super) fn render(&self) -> String {
         let mut lines = self.preamble.clone();
@@ -263,87 +254,6 @@ pub(super) struct Standing<'a> {
     pub(super) ledger: &'a Ledger,
     pub(super) ceiling: &'a Ceiling,
     pub(super) enforced: &'a BTreeSet<Kind>,
-}
-
-pub(super) fn compare(
-    measured: &Counts,
-    findings: &[Finding],
-    standing: Standing<'_>,
-) -> Vec<String> {
-    let Standing {
-        ledger,
-        ceiling,
-        enforced,
-    } = standing;
-    let mut violations = Vec::new();
-    for kind in Kind::ALL {
-        match (enforced.contains(kind), ledger.holds(*kind)) {
-            (true, false) => violations.push(format!(
-                "{LEDGER}: `{kind}` is enforced and has no table; run `cargo run -p xtask -- lints \
-                 --introduce {kind}`, which records the debt the tree holds today and nothing else"
-            )),
-            (false, true) => violations.push(format!(
-                "{LEDGER}: holds a table for `{kind}`, whose rule does not run; a kind is \
-                 introduced by the change that enforces it"
-            )),
-            _ => {},
-        }
-    }
-    for (kind, files) in measured {
-        if !ledger.holds(*kind) {
-            continue;
-        }
-        let debt = ledger
-            .tables
-            .get(kind)
-            .map_or(0, |rows| rows.values().sum::<usize>());
-        for (file, count) in files {
-            let held = ledger.holding(*kind, file);
-            if *count <= held {
-                continue;
-            }
-            violations.extend(
-                findings
-                    .iter()
-                    .filter(|finding| finding.kind == *kind && finding.file == *file)
-                    .map(ToString::to_string),
-            );
-            let description = if debt == 0 {
-                format!("`{kind}` holds no debt anywhere, so every finding of it is refused")
-            } else {
-                format!("{LEDGER} holds {held}")
-            };
-            violations.push(format!(
-                "{file}: {count} `{kind}` finding(s), and {description}. {remedy}",
-                remedy = kind.remedy()
-            ));
-        }
-    }
-    for (kind, rows) in &ledger.tables {
-        for (file, held) in rows {
-            let count = measured
-                .get(kind)
-                .and_then(|files| files.get(file))
-                .copied()
-                .unwrap_or(0);
-            if count < *held {
-                violations.push(format!(
-                    "{LEDGER}: holds {held} `{kind}` finding(s) for {file}, which has {count}; run \
-                     `cargo run -p xtask -- lints --bless` to lower it, so that the room a fix made \
-                     cannot be spent on a new finding"
-                ));
-            }
-        }
-    }
-    let total = ledger.total();
-    if ceiling.value != total {
-        violations.push(format!(
-            "{CEILING}: holds {ceiling}, and {LEDGER} totals {total}; the two move together, and \
-             `--bless` and `--introduce` write both",
-            ceiling = ceiling.value
-        ));
-    }
-    violations
 }
 
 /// The ledger holding what the tree holds today, when that only lowers or removes rows.
