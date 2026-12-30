@@ -532,6 +532,18 @@ mod tests {
         assert!(scan.refusals.is_empty());
     }
 
+    #[test]
+    fn an_allowance_does_not_hide_a_glob() {
+        let source = "#![allow(dead_code)]\nuse std::io::*;\n";
+        let scan = scan_source(Path::new("."), "k/src/lib.rs", source).expect("scan");
+        let hits: Vec<_> = scan
+            .findings
+            .iter()
+            .map(|hit| (hit.line, hit.kind))
+            .collect();
+        assert_eq!(hits, [(1, Kind::AllowAttribute), (2, Kind::GlobImport)]);
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }

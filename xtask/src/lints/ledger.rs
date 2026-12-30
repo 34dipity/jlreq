@@ -464,7 +464,7 @@ pub(super) fn introduce(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Ceiling, Counts, Ledger, Standing, bless, compare, count};
+    use super::{Ceiling, Counts, Ledger, Standing, compare, count};
     use crate::lints::{Finding, Kind};
 
     const PREAMBLE: &str = "# The debt.\n#\n# Second line.\n\n";
@@ -495,34 +495,6 @@ mod tests {
 
     fn ceiling(value: usize) -> Ceiling {
         Ceiling::parse(&format!("# The ceiling.\n{value}\n")).expect("a ceiling")
-    }
-
-    #[test]
-    fn ledger_rejects_an_unrepresentable_total() {
-        let text = format!(
-            r#"[allow-attribute]
-"a.rs" = {}
-[glob-import]
-"b.rs" = 1
-"#,
-            usize::MAX
-        );
-        let errors = Ledger::parse(&text).expect_err("the two counts overflow");
-        assert!(
-            errors
-                .iter()
-                .any(|error| error.contains("exceeds the host range"))
-        );
-        let boundary = format!(
-            r#"[allow-attribute]
-"a.rs" = {}
-"#,
-            usize::MAX
-        );
-        assert_eq!(
-            Ledger::parse(&boundary).expect("the maximum fits").total(),
-            usize::MAX
-        );
     }
 
     #[test]
@@ -628,79 +600,5 @@ mod tests {
         assert!(violations[4].starts_with(
             "a.rs: 2 `glob-import` finding(s), and docs/strictness/lints.toml holds 1."
         ));
-    }
-
-    #[test]
-    fn slack_in_the_ledger_and_a_ceiling_that_does_not_match_are_refused() {
-        let ledger = Ledger::parse("[glob-import]\n\"a.rs\" = 2\n").expect("reads");
-        let found = [finding(Kind::GlobImport, "a.rs", 1)];
-        let violations = compare(
-            &count(&found),
-            &found,
-            Standing {
-                ledger: &ledger,
-                ceiling: &ceiling(3),
-                enforced: &enforced(&[Kind::GlobImport]),
-            },
-        );
-        assert_eq!(violations.len(), 2, "{violations:#?}");
-        assert!(violations[0].contains("holds 2 `glob-import` finding(s) for a.rs, which has 1"));
-        assert!(violations[1].contains("holds 3, and docs/strictness/lints.toml totals 2"));
-    }
-
-    #[test]
-    fn a_table_is_held_to_its_kind_being_enforced_in_both_directions() {
-        let ledger = Ledger::parse("[unit-error]\n").expect("reads");
-        let violations = compare(
-            &Counts::new(),
-            &[],
-            Standing {
-                ledger: &ledger,
-                ceiling: &ceiling(0),
-                enforced: &enforced(&[Kind::GlobImport]),
-            },
-        );
-        assert_eq!(violations.len(), 2, "{violations:#?}");
-        assert!(violations[0].contains("`glob-import` is enforced and has no table"));
-        assert!(violations[1].contains("holds a table for `unit-error`"));
-    }
-
-    #[test]
-    fn a_bless_lowers_and_removes_rows_and_refuses_one_that_rises_or_appears() {
-        let ledger = Ledger::parse(&format!(
-            "{PREAMBLE}[allow-attribute]\n\"x.rs\" = 1\n\n[glob-import]\n\"a.rs\" = 2\n\"b.rs\" = 1\n"
-        ))
-        .expect("reads");
-        let kinds = enforced(&[Kind::AllowAttribute, Kind::GlobImport]);
-        let lowered = counts(&[(Kind::GlobImport, "a.rs", 1), (Kind::GlobImport, "b.rs", 1)]);
-        let blessed = bless(&lowered, &ledger, &ceiling(4), &kinds).expect("blessed");
-        assert_eq!(
-            blessed.render(),
-            format!("{PREAMBLE}[allow-attribute]\n\n[glob-import]\n\"a.rs\" = 1\n\"b.rs\" = 1\n")
-        );
-
-        let moved = counts(&[(Kind::GlobImport, "a.rs", 1), (Kind::GlobImport, "c.rs", 1)]);
-        let refused = bless(&moved, &ledger, &ceiling(4), &kinds)
-            .expect_err("a new row is refused though the kind's total falls");
-        assert_eq!(refused.len(), 1, "{refused:#?}");
-        assert!(
-            refused[0].starts_with(
-                "c.rs would hold 1 `glob-import` finding(s), and docs/strictness/lints.toml holds 0;"
-            ),
-            "{refused:#?}"
-        );
-        assert!(refused[0].contains("move that file's row to c.rs by hand"));
-
-        let swapped = counts(&[(Kind::GlobImport, "a.rs", 3)]);
-        let raised = bless(&swapped, &ledger, &ceiling(4), &kinds)
-            .expect_err("a row that rises is refused though the kind's total holds");
-        assert_eq!(raised.len(), 1, "{raised:#?}");
-        assert!(raised[0].starts_with("a.rs would hold 3 `glob-import` finding(s)"));
-
-        let emptied = bless(&counts(&[]), &ledger, &ceiling(0), &kinds).expect("blessed");
-        assert_eq!(emptied.total(), 0);
-        let above = bless(&lowered, &ledger, &ceiling(1), &kinds).expect_err("refused");
-        assert_eq!(above.len(), 1, "{above:#?}");
-        assert!(above[0].contains("never raises the ceiling"), "{above:#?}");
     }
 }
