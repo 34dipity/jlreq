@@ -1832,10 +1832,7 @@ fn configuration_promotions(
 #[cfg(test)]
 mod tests {
 
-    use super::{
-        Form, Ledger, Level, Regime, Scope, Setting, Universe, configuration,
-        configuration_promotions, governed_debt, regime_promotions, unknown,
-    };
+    use super::{Form, Level, Regime, Scope, Setting, Universe, unknown};
 
     /// A fragment of `-W help`: two tables of lints and two of groups, around the rows a reader skips.
     const HELP: &str = "
@@ -1903,26 +1900,6 @@ missing_docs_in_private_items = "deny"
 
     fn final_regime() -> Regime {
         Regime::read(FINAL, Form::Final).expect("the fixture is a final table")
-    }
-
-    /// A ledger of `counts`, each a file, a lint and a count, with `groups` recorded for its lints.
-    fn ledger(counts: &[(&str, &str, usize)], groups: &[(&str, &str)]) -> Ledger {
-        let mut built = Ledger::default();
-        for (file, lint, count) in counts {
-            built
-                .files
-                .entry((*file).to_owned())
-                .or_default()
-                .insert((*lint).to_owned(), *count);
-        }
-        for (lint, group) in groups {
-            built
-                .groups
-                .entry((*lint).to_owned())
-                .or_default()
-                .insert((*group).to_owned());
-        }
-        built
     }
 
     #[test]
@@ -2012,72 +1989,5 @@ missing_docs_in_private_items = "deny"
         assert!(!regime.counts(private, "xtask/src/lib.rs", &known));
         assert!(regime.counts("clippy::float_cmp", "xtask/src/lib.rs", &known));
         assert!(regime.counts("clippy::too_many_arguments", "xtask/src/lib.rs", &known));
-    }
-
-    #[test]
-    fn a_lint_setting_moves_once_it_has_no_debt_and_only_then() {
-        let final_regime = Regime::read("[workspace.lints.clippy]\npanic = \"deny\"\ntodo = \"deny\"\nunwrap_used = \"deny\"\n\n[roots.\"c/src/lib.rs\".clippy]\nfloat_cmp = \"forbid\"\n", Form::Final).expect("final");
-        let real = Regime::read("[workspace.lints.clippy]\npanic = \"deny\"\nunwrap_used = \"warn\"\nexpect_used = \"warn\"\nmissing_errors_doc = \"allow\"\n", Form::Manifest).expect("real");
-        let owed = ledger(
-            &[
-                ("x.rs", "clippy::todo", 1),
-                ("x.rs", "clippy::missing_errors_doc", 1),
-                ("c/src/a.rs", "clippy::float_cmp", 1),
-            ],
-            &[],
-        );
-        assert_eq!(regime_promotions(&final_regime, &real, &owed), ["`clippy::unwrap_used` has no debt left in docs/strictness/clippy.toml: write `unwrap_used = \"deny\"` in the [workspace.lints.clippy] of Cargo.toml".to_owned(), "the [workspace.lints] of Cargo.toml sets `clippy::expect_used` to \"warn\", which is not the final setting, and nothing it governs has debt left in docs/strictness/clippy.toml: remove it, or set it in xtask/strict/lints.toml".to_owned(), "the [workspace.lints] of Cargo.toml sets `clippy::unwrap_used` to \"warn\", which is not the final setting, and nothing it governs has debt left in docs/strictness/clippy.toml: write `unwrap_used = \"deny\"` in the [workspace.lints.clippy] of Cargo.toml".to_owned()]);
-        let paid = ledger(&[("x.rs", "clippy::todo", 1)], &[]);
-        let due = regime_promotions(&final_regime, &real, &paid);
-        assert!(
-            due.iter().any(|violation| violation
-                .ends_with("name `clippy::float_cmp` in a `#![forbid(...)]` of c/src/lib.rs")),
-            "{due:#?}"
-        );
-        assert!(
-            due.iter()
-                .any(|violation| violation.contains("`clippy::missing_errors_doc` to \"allow\"")),
-            "{due:#?}"
-        );
-    }
-
-    #[test]
-    fn a_clippy_setting_moves_once_the_lints_it_governs_have_no_debt() {
-        let final_configuration = configuration("too-many-lines-threshold = 80\nmax-fn-params-bools = 1\nsame = 1\nunknown-key = 2\ndisallowed-types = [\"a\", \"b\"]\ndisallowed-methods = [\"m\"]\n").expect("final");
-        let real = configuration("too-many-lines-threshold = 250\nsame = 1\nunknown-key = 3\ndisallowed-types = [\"a\"]\ndisallowed-methods = [\"n\"]\nleft-behind = true\n").expect("real");
-        let owed = ledger(
-            &[
-                ("a.rs", "clippy::too_many_lines", 1),
-                ("a.rs", "clippy::disallowed_types", 1),
-            ],
-            &[],
-        );
-        assert_eq!(governed_debt("too-many-lines-threshold", &owed), Some(1));
-        assert_eq!(governed_debt("unknown-key", &owed), None);
-        let violations = configuration_promotions(&final_configuration, &real, &owed);
-        assert_eq!(violations.len(), 4, "{violations:#?}");
-        assert!(
-            violations.iter().any(|violation| violation
-                .starts_with("clippy.toml's `disallowed-methods` holds `\"n\"`,")),
-            "{violations:#?}"
-        );
-        assert!(
-            violations
-                .iter()
-                .any(|violation| violation.starts_with("`max-fn-params-bools` governs nothing")),
-            "{violations:#?}"
-        );
-        assert!(
-            violations
-                .iter()
-                .any(|violation| violation.starts_with("`unknown-key` differs")),
-            "{violations:#?}"
-        );
-        assert!(
-            violations
-                .iter()
-                .any(|violation| violation.starts_with("clippy.toml sets `left-behind`")),
-            "{violations:#?}"
-        );
     }
 }

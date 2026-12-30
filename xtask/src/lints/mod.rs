@@ -469,6 +469,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_unwritten_body_is_rejected() {
+        check_clippy(
+            "pub fn run() { todo!() }",
+            Some("`todo` should not be present"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
