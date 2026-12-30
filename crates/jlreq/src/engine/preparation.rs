@@ -403,11 +403,8 @@ fn is_ideograph(text: &str) -> bool {
     let Some(base) = text.chars().next() else {
         return false;
     };
-    let scalar = u32::from(base);
     GraphemeClusterSegmenter::new().segment_str(text).nth(1) == Some(text.len())
-        && crate::generated::ideograph::RANGES
-            .iter()
-            .any(|range| (range.first..=range.last).contains(&scalar))
+        && jlreq_core::is_unified_ideograph(base)
 }
 
 impl PreparedText {

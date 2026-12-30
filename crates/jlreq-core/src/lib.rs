@@ -81,6 +81,7 @@ pub use region::{
     Registered, RelativeIllustration, SpanningHeading, TableFragment, UnplacedElement,
     WrappedIllustration, flow,
 };
+pub use spec::is_ideograph as is_unified_ideograph;
 pub use style::{Style, StyleBuilder, StyleError};
 
 /// The stable specification identifier implemented by this release line.

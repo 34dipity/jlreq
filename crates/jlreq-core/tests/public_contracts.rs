@@ -17,6 +17,67 @@ use jlreq_core::{
 };
 
 #[test]
+fn unified_ideographs_follow_the_unicode_property_without_folding() {
+    for scalar in ['\u{3400}', '國', '𠀀', '\u{fa0e}', '\u{33479}'] {
+        assert!(jlreq_core::is_unified_ideograph(scalar), "{scalar:?}");
+    }
+    for scalar in [
+        '\u{33ff}',
+        '\u{fa10}',
+        '\u{2f800}',
+        '\u{3347a}',
+        '々',
+        '〻',
+        '\u{e0101}',
+        'A',
+    ] {
+        assert!(!jlreq_core::is_unified_ideograph(scalar), "{scalar:?}");
+    }
+}
+
+/// The workspace contains the Unicode snapshot.
+/// The packaged crate checks a sample of scalars on both sides of the property boundary.
+#[test]
+fn the_public_predicate_matches_every_scalar_in_the_unicode_snapshot() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !root
+        .join("xtask/Cargo.toml")
+        .try_exists()
+        .expect("workspace manifest")
+    {
+        return;
+    }
+    let source = std::fs::read_to_string(root.join("spec/snapshot/ucd/PropList.txt"))
+        .expect("Unicode property data");
+    let mut ranges = Vec::new();
+    for line in source.lines() {
+        let data = line.split_once('#').map_or(line, |(value, _)| value);
+        let Some((range, property)) = data.split_once(';') else {
+            continue;
+        };
+        if property.trim() == "Unified_Ideograph" {
+            let range = range.trim();
+            let (first, last) = range.split_once("..").unwrap_or((range, range));
+            let from = u32::from_str_radix(first, 16).expect("first code point");
+            let to = u32::from_str_radix(last, 16).expect("last code point");
+            assert!(from <= to, "{range}");
+            ranges.push(from..=to);
+        }
+    }
+    assert_eq!(ranges.len(), 16);
+    for code in 0..=u32::from(char::MAX) {
+        if let Some(scalar) = char::from_u32(code) {
+            let listed = ranges.iter().any(|range| range.contains(&code));
+            assert_eq!(
+                jlreq_core::is_unified_ideograph(scalar),
+                listed,
+                "U+{code:04X}"
+            );
+        }
+    }
+}
+
+#[test]
 fn extents_report_subtraction_overflow_and_clamp_sums() {
     for (units, sums) in [
         (i32::MIN, [i32::MIN, i32::MIN, -2_147_483_647]),

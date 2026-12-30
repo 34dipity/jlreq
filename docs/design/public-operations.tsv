@@ -525,6 +525,7 @@ jlreq_core::SPECIFICATION	-	jlreq_core/public_contracts#page_composition_propaga
 jlreq_core::compose	-	jlreq_core/annotation_box#an_annotation_is_drawn_inside_the_room_its_own_line_reserved
 jlreq_core::compose_traced jlreq_core::trace	-	jlreq_core/public_contracts#the_trace_keeps_both_class_numbers_of_a_spacing_rule
 jlreq_core::flow	-	jlreq_core/public_contracts#suppressing_one_page_label_leaves_the_other_in_place
+jlreq_core::is_unified_ideograph	-	jlreq_core/public_contracts#unified_ideographs_follow_the_unicode_property_without_folding
 jlreq_core::style	-	jlreq_core/public_contracts#the_preferred_readings_are_the_initial_policy
 jlreq_core::verify jlreq_core::verify::inspect	-	jlreq_core/annotation_box#an_annotation_is_drawn_inside_the_room_its_own_line_reserved
 jlreq_core::verify::inspect_flow	-	jlreq_core/region_flow#among_equal_arrangements_the_last_region_begins_earliest

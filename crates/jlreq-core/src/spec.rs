@@ -506,7 +506,19 @@ pub(crate) fn is_katakana(character: char) -> bool {
     script(character) == Some(KATAKANA)
 }
 
-fn is_ideograph(character: char) -> bool {
+/// Return whether `character` has the Unicode `Unified_Ideograph` property.
+///
+/// The lookup uses the Unicode version in [`crate::SPECIFICATION`].
+/// It tests one scalar value without compatibility folding.
+///
+/// ```
+/// use jlreq_core::is_unified_ideograph;
+///
+/// assert!(is_unified_ideograph('漢'));
+/// assert!(!is_unified_ideograph('々'));
+/// ```
+#[must_use]
+pub fn is_ideograph(character: char) -> bool {
     let code_point = u32::from(character);
     IDEOGRAPH_RANGES
         .binary_search_by(|range| {
