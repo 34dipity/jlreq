@@ -40,8 +40,13 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
     }
     let mut seen = BTreeSet::new();
     let mut selected = String::new();
-    for line in suite.lines().filter(|line| !line.trim().is_empty()) {
-        let record = Json::parse(line).map_err(|_| input("invalid suite entry"))?;
+    for (index, line) in suite.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let number = index + 1;
+        let record = Json::parse(line)
+            .map_err(|error| input(&format!("invalid suite entry at line {number}: {error:?}")))?;
         let id = record
             .get("id")
             .and_then(Json::as_text)
@@ -64,8 +69,7 @@ fn completed(report: &str) -> bool {
     report.lines().any(|line| {
         line.strip_prefix("test result: ok. ")
             .and_then(|rest| rest.split_once(" passed;"))
-            .and_then(|(count, _)| count.parse::<usize>().ok())
-            .is_some_and(|count| count > 0)
+            .is_some_and(|(count, _)| count.parse::<usize>().is_ok_and(|n| n > 0))
     })
 }
 
@@ -74,10 +78,7 @@ fn count(number: &str, current: &str) -> io::Result<usize> {
         super::current_milestone(current)
             .filter(|_| milestone_entries(current).all(|s| s.bytes().all(|b| b.is_ascii_digit())))
     } else {
-        number
-            .parse::<usize>()
-            .ok()
-            .filter(|_| number.bytes().all(|b| b.is_ascii_digit()))
+        super::current_milestone(number).filter(|_| number.bytes().all(|b| b.is_ascii_digit()))
     };
     value
         .filter(|n| *n > 0)
@@ -144,14 +145,23 @@ mod tests {
 
     #[test]
     fn accept_positive_milestones_and_the_manifest_selection() {
-        assert_eq!(count("current", "3 # approved\n").ok(), Some(3));
-        assert_eq!(count("1", "3").ok(), Some(1));
-        assert_eq!(count("01", "").ok(), Some(1));
+        assert_eq!(
+            count("current", "3 # approved\n").expect("positive milestone"),
+            3
+        );
+        assert_eq!(count("1", "3").expect("positive milestone"), 1);
+        assert_eq!(count("01", "").expect("positive milestone"), 1);
         for invalid in ["", "0", "+1", "-1", "1 2", "1\n2", "1#"] {
-            assert!(count(invalid, "3").is_err());
+            assert!(
+                count(invalid, "3")
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+            );
         }
         for invalid in ["", "0", "+1", "1\n2", "-1"] {
-            assert!(count("current", invalid).is_err());
+            assert!(
+                count("current", invalid)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+            );
         }
     }
 
@@ -169,6 +179,17 @@ mod tests {
     }
 
     #[test]
+    fn identify_the_invalid_line_in_the_complete_suite() {
+        let source = "\n{\"id\":\"first\"}\n{";
+        let error = select(&["first".into()], source).expect_err("malformed JSON");
+        assert!(
+            error
+                .to_string()
+                .starts_with("invalid suite entry at line 3:")
+        );
+    }
+
+    #[test]
     fn milestones_match_top_level_ids_once_in_suite_order() {
         let first = r#"{"nested":{"id":"middle"},"id":"first"}"#;
         let second = r#"{"id":"middle"}"#;
@@ -179,11 +200,29 @@ mod tests {
             select(&lists, &source).expect("two milestones"),
             format!("{first}\n{third}\n")
         );
-        assert!(select(&lists, &format!("{source}{first}\n")).is_err());
-        assert!(select(&["first".into(), " first".into()], &source).is_err());
-        assert!(select(&["last".into(), "# empty".into()], &source).is_err());
-        assert!(select(&["middle".into()], first).is_err());
-        assert!(select(&lists, r#"{"id":3}"#).is_err());
-        assert!(select(&lists, "{").is_err());
+        assert!(
+            select(&lists, &format!("{source}{first}\n"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            select(&["first".into(), " first".into()], &source)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            select(&["last".into(), "# empty".into()], &source)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            select(&["middle".into()], first)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            select(&lists, r#"{"id":3}"#)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            select(&lists, "{")
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput)
+        );
     }
 }
