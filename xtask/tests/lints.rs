@@ -173,3 +173,21 @@ fn the_lints_command_reports_the_core_sources_it_checks() {
     assert!(run.status.success(), "{output}\n{errors}");
     assert_eq!(output.matches("core crate(s)").count(), 1, "{output}");
 }
+
+#[test]
+fn rule_help_points_to_the_source_policies() {
+    for (command, policy) in [
+        ("comments", "docs/design/comments.md"),
+        ("lints", "docs/design/strictness.md"),
+    ] {
+        let help = xtask::command(std::ffi::OsStr::new("just"), &[])
+            .args(["--color", "never", "--show", command])
+            .output()
+            .expect("show recipe");
+        assert!(help.status.success());
+        let summary = std::str::from_utf8(&help.stdout).expect("UTF-8 help");
+        assert!(summary.contains(policy));
+        assert!(!summary.contains("ledger"));
+        assert!(!summary.contains("debt"));
+    }
+}

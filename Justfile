@@ -591,9 +591,7 @@ lean-selftest-gate: _target-dir
     grep -qx 'jlreq-audit: REJECT Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem with a hypothesis inside its conclusion' >&2; exit 1; }
     echo 'lean-selftest: the audit rejects the canary theorem proved with sorry, the one proved with native_decide and the one with a hypothesis inside its conclusion'
 
-# The comments already in the tree are counted file by file in docs/comment-debt.toml, where a count may fall and never rise, and `cargo run -p xtask -- comments --bless` writes the lower counts (docs/design/comments.md).
-#
-# Hold every source file to its documentation, its SPDX header and the directives a tool reads.
+# Report source comments that violate docs/design/comments.md.
 comments:
     cargo run --quiet -p xtask -- comments
 
@@ -670,8 +668,7 @@ mutants-smoke base:
 mutants-merge runs output="mutation-report.json":
     rust-mutants merge --runs {{ quote(runs) }} --output {{ quote(output) }}
 
-# Run with `--list` to print every finding, `--bless` to lower the ledger to what the tree holds, or `--introduce <kind>` to record the debt of a kind on the change that enforces it.
-# Refuse the Rust shapes docs/design/strictness.md catalogues, and hold the debt each enforced kind still has to docs/strictness/lints.toml and its total to xtask/ceilings/lints.txt.
+# Check Rust sources against docs/design/strictness.md and report unfinished core code.
 lints:
     cargo run --quiet -p xtask -- lints
 
