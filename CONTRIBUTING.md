@@ -93,7 +93,9 @@ The manual **Extended fuzz** workflow runs each harness for 15 minutes in its ow
 The harnesses isolate input validation, composition/arithmetic, protocol parsing, whole-facade layout, the handwritten `name` table readers, replay-bundle parsing, block-axis flow, the Rust source reader, and the fixed-shape workflow reader used by repository gates.
 Replay-bundle parsing reads a file someone else wrote, so a panic there can deny a maintainer access to a bug report.
 The block-axis flow is the one layout mechanism here that no second engine checks ([ADR 0034](docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md)).
-Most curated inputs live under `fuzz/seeds/`; reviewed Rust source and workflow corpora live under `fuzz/corpus/` and are replayed by the workspace test gate.
+Keep reviewed inputs in `fuzz/seeds/<target>/`.
+The workspace tests replay the Rust source and workflow inputs.
+Run `just fuzz-layout` for a 15-minute check of `high_level_layout` alone.
 Runtime corpora live under `target/fuzz-corpus/` and never dirty the source tree.
 
 Four recipes take a corpus further than a timed run: `just fuzz-cmin <target>` shrinks it to the smallest set reaching the same coverage, `just fuzz-coverage <target>` reports what it actually reaches as an HTML profile, `just fuzz-replay <target> <input>` prints a recorded input as the target decoded it and then runs it, and `just fuzz-tmin <target> <input>` shrinks a crashing input to the smallest one that still crashes.
