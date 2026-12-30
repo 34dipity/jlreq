@@ -113,8 +113,24 @@ fn the_comments_gate_holds_over_this_tree() -> io::Result<()> {
 }
 
 #[test]
-fn the_comments_gate_takes_no_argument_but_bless() {
+fn the_comments_gate_takes_no_arguments() {
     let gate = xtask::gate("comments").expect("the comments gate");
-    let refused = (gate.run)(&[String::from("--frobnicate")]);
-    assert!(refused.is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput));
+    for option in ["--frobnicate", "--bless"] {
+        let refused = (gate.run)(&[String::from(option)]);
+        assert!(refused.is_err_and(|error| error.kind() == io::ErrorKind::InvalidInput));
+    }
+}
+
+#[test]
+fn the_comment_summary_reports_sources_without_a_ceiling() {
+    let scan = xtask::command(std::ffi::OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .arg("comments")
+        .output()
+        .expect("comments");
+    let report = std::str::from_utf8(&scan.stdout).expect("UTF-8 report");
+    assert!(scan.status.success(), "{report}");
+    assert!(!report.contains("ceiling"));
+    for language in ["rust", "ocaml", "racket", "haskell", "lean", "shell"] {
+        assert!(report.contains(language), "{report}");
+    }
 }

@@ -4,7 +4,7 @@
 
 //! The catalogue: every kind of shape the `lints` gate refuses, declared once.
 //!
-//! A kind is a label a report and a ledger row name it by, the family of rules that finds it, and the remedy a person reads when it is found.
+//! Each kind has a diagnostic label, a family of rules, and a remedy.
 //! All of them are declared in one table here, by one macro, so the enum, [`Kind::ALL`] and every answer about a kind are the same list and a kind cannot be added to one of them and forgotten in another.
 //! The whole final catalogue is declared from the start, whether or not its rule has been written: a kind's status says which.
 //!
@@ -90,7 +90,7 @@ macro_rules! kinds {
             /// Every kind, in catalogue order.
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
-            /// The name a report, a ledger table and a fixture directory give this kind.
+            /// The label in reports and fixture paths.
             #[must_use]
             pub const fn label(self) -> &'static str {
                 match self {
@@ -259,11 +259,11 @@ kinds! {
         "`wrapping_*` and `fetch_add` turn exhaustion into a plausible earlier value in a release build."
     );
     DirectionSite => "direction-site", Jlreq, concat!(
-        "Take the direction from the axis types, or record the site in the direction-site ledger with the reason it branches on the writing mode. ",
+        "Take the direction from the axis types, or document the branch and its rule in `docs/direction-sites.toml`. ",
         "A bare comparison against a writing mode is one more place deciding what inline means."
     );
     ScalarSite => "scalar-site", Jlreq, concat!(
-        "Carry the quantity in its unit type, or record the site in the scalar-site ledger with the reason it is a bare integer. ",
+        "Keep the unit type, or explain the need for a raw number in `docs/scalar-sites.toml`. ",
         "A raw scalar at a module or API boundary has lost its unit and its axis."
     );
     RawGeometryScalar => "raw-geometry-scalar", Jlreq, concat!(
@@ -311,7 +311,7 @@ impl fmt::Display for Kind {
 /// Whether a kind's rule runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Its family finds it, its debt is held by the ledger, and a new finding fails the gate.
+    /// Each finding from the rule fails the gate.
     Enforced,
     /// It is part of the catalogue and no rule finds it yet.
     Pending,
@@ -349,6 +349,16 @@ mod tests {
             );
         }
         assert_eq!(Kind::from_label("no-such-kind"), None);
+    }
+
+    #[test]
+    fn each_inventory_remedy_names_the_register_to_review() {
+        for (kind, path) in [
+            (Kind::DirectionSite, "docs/direction-sites.toml"),
+            (Kind::ScalarSite, "docs/scalar-sites.toml"),
+        ] {
+            assert!(kind.remedy().contains(path));
+        }
     }
 
     #[test]

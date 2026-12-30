@@ -2,22 +2,10 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The `comments` gate: code says what it does in its names and its documentation, and nowhere beside it.
+//! Check source comments against `docs/design/comments.md`.
 //!
-//! Every language this repository writes code in keeps one policy (`docs/design/comments.md`).
-//! A source file carries its SPDX header, the documentation its language's documentation tool reads, and the few lines a tool reads as directives; any other comment is refused.
-//! What such a comment says belongs in a name, in the documentation of the item it is about, in the message of an assertion, or in `docs/decisions/`.
-//!
-//! The tree does not hold that yet, so the gate is a ratchet.
-//! `docs/comment-debt.toml` counts, file by file, the lines that hold a refused comment, and `xtask/ceilings/comment-debt.txt` holds their total.
-//! A file whose count rises fails, and so does a file with no row that gains one, a row whose file holds no refused comment any more or is no longer a source the gate reads, a ceiling that is not the ledger's total, a row under `engines/haskell/` or `proofs/`, which carry no debt at all, and a source the gate cannot lex.
-//! The SPDX header is kept only as the file's syntax writes it, at the top of the file; a header in any other form is counted as the comments it then is, so a new file written with one fails as a file with no row that gains some.
-//! A count that falls and stays above zero passes without a word.
-//! `cargo run -p xtask -- comments --bless` only lowers: it writes the lower figures, drops the rows that budget nothing, and lowers the ceiling to their total, and it refuses a file whose count rose above its row, a file with no row that holds a refused comment, and a total above the ceiling.
-//!
-//! Each language is read by a lexer of its own, which knows where that language's strings, character literals and comments begin and end, and which of its comments are documentation.
-//! Rust is the exception: rustc's own rules read it, through `proc-macro2`.
-//! Configuration files — TOML, YAML, the `Justfile`, `dune`, Cabal files and the Lake file — are not code and are not read.
+//! Each language has a lexer that recognizes documentation, directives, and SPDX headers.
+//! Report any other comment on each line with text and reject unreadable sources.
 
 mod haskell;
 mod header;
@@ -37,7 +25,6 @@ use std::path::Path;
 
 use crate::process;
 use crate::shared::{self, Gate};
-use crate::write;
 
 /// The name this gate is invoked by.
 const NAME: &str = "comments";
@@ -45,19 +32,10 @@ const NAME: &str = "comments";
 /// The `comments` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
     name: NAME,
-    purpose: "no source file gains a comment other than its documentation, its SPDX header and a directive a tool reads",
+    purpose: "report unreadable sources and comments outside documentation, SPDX headers, and tool directives",
     reference: "docs/design/comments.md",
     run,
 };
-
-/// Where the debt is counted, file by file.
-const LEDGER: &str = "docs/comment-debt.toml";
-
-/// Where the ledger's total is held.
-const CEILING: &str = "xtask/ceilings/comment-debt.txt";
-
-/// The directories whose files carry no comment debt, and never have a row.
-const DEBT_FREE: [&str; 2] = ["engines/haskell/", "proofs/"];
 
 /// The file names this gate reads, as git pathspecs.
 const PATHSPECS: [&str; 7] = ["*.rs", "*.ml", "*.mli", "*.rkt", "*.hs", "*.lean", "*.sh"];
@@ -279,8 +257,8 @@ fn lines(source: &str, ranges: &[Range<usize>], header: Option<&Range<usize>>) -
 /// What reading the tree found.
 #[derive(Debug, Default)]
 struct Census {
-    /// The lines of refused comments in every file that holds any.
-    debt: BTreeMap<String, usize>,
+    /// Line numbers of refused comments by source path.
+    refused: BTreeMap<String, Vec<usize>>,
     /// Every file that does not open with its SPDX header, whose header lines count among its refused comments.
     headless: BTreeSet<String>,
     /// For each language, how many of its files were read and how many lines of refused comments they hold.
@@ -290,9 +268,27 @@ struct Census {
 }
 
 impl Census {
+    /// Report every refused line, including comments in a malformed header.
+    fn violations(&self) -> Vec<String> {
+        let mut violations: Vec<_> = self.unreadable.values().cloned().collect();
+        for (path, lines) in &self.refused {
+            let header = if self.headless.contains(path) {
+                " Check the SPDX header against docs/design/comments.md."
+            } else {
+                ""
+            };
+            for line in lines {
+                violations.push(format!(
+                "{path}:{line}: move the comment to documentation or express the rule in code.{header}"
+            ));
+            }
+        }
+        violations
+    }
+
     /// The lines of refused comments in the whole tree.
     fn total(&self) -> usize {
-        self.debt.values().sum()
+        self.refused.values().map(Vec::len).sum()
     }
 
     /// Record what reading the source at `path` found.
@@ -321,14 +317,14 @@ impl Census {
                     .checked_add(count)
                     .ok_or_else(|| io::Error::other("too many comment lines"))?;
                 if count > 0 {
-                    self.debt.insert(path.to_owned(), count);
+                    self.refused.insert(path.to_owned(), reading.refused);
                 }
             },
         }
         Ok(())
     }
 
-    /// One line naming every language's files and debt.
+    /// File and comment totals by language.
     fn summary(&self) -> String {
         Language::ALL
             .iter()
@@ -368,330 +364,74 @@ fn census(root: &Path) -> io::Result<Census> {
     Ok(census)
 }
 
-/// The directory of `DEBT_FREE` that `path` is under, if any.
-fn debt_free(path: &str) -> Option<&'static str> {
-    DEBT_FREE
-        .iter()
-        .copied()
-        .find(|directory| path.starts_with(directory))
-}
-
-/// Every way the census breaks the ledger or the ceiling.
-fn check(
-    census: &Census,
-    recorded: &BTreeMap<String, usize>,
-    ceiling: Option<usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (path, count) in &census.debt {
-        if let Some(directory) = debt_free(path) {
-            violations.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, under {directory}, which carries no comment debt at all"
-            ));
-            continue;
-        }
-        let budget = recorded.get(path).copied().unwrap_or(0);
-        if *count > budget {
-            let header = if census.headless.contains(path) {
-                " Its SPDX header isn't the one docs/design/comments.md gives, and its lines count among these until it is."
-            } else {
-                ""
-            };
-            violations.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, and {LEDGER} allows {budget}. Say it in a name, in the documentation of what it is about, in an assertion's message or in docs/decisions/, and delete the comment.{header}"
-            ));
-        }
-    }
-    for path in recorded.keys() {
-        if let Some(directory) = debt_free(path) {
-            violations.push(format!(
-                "{LEDGER}: has a row for {path}, under {directory}, which carries no comment debt at all"
-            ));
-        } else if !census.debt.contains_key(path) && !census.unreadable.contains_key(path) {
-            violations.push(format!(
-                "{LEDGER}: has a row for {path}, which holds no comment the policy refuses or is no longer a source this gate reads, so the row would only let that debt come back; `cargo run -p xtask -- {NAME} --bless` drops it"
-            ));
-        }
-    }
-    let total: usize = recorded.values().sum();
-    match ceiling {
-        Some(ceiling) if ceiling == total => {},
-        Some(ceiling) => violations.push(format!(
-            "{CEILING}: holds {ceiling}, but {LEDGER} totals {total}; the ceiling is the ledger's total, and `cargo run -p xtask -- {NAME} --bless` lowers the two together"
-        )),
-        None => violations.push(format!(
-            "{CEILING}: holds no ceiling, so nothing bounds {LEDGER}; write its total there"
-        )),
-    }
-    violations
-}
-
-/// The ledger and the ceiling `--bless` writes for `measured`, or why it refuses to.
-///
-/// It only lowers.
-/// It writes each file's count where that is no more than the file's row in `recorded`, drops every row whose file is not in `measured`, and writes the ceiling as the new total.
-/// It refuses a file whose count is above its row, a file with no row, a file under `DEBT_FREE`, and a total above `ceiling`, and then writes nothing.
-fn bless(
-    measured: &BTreeMap<String, usize>,
-    recorded: &BTreeMap<String, usize>,
-    ceiling: Option<usize>,
-) -> Result<(String, String), Vec<String>> {
-    let mut refusals = Vec::new();
-    for (path, count) in measured {
-        if let Some(directory) = debt_free(path) {
-            refusals.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, under {directory}, which carries no comment debt at all, so --bless writes no row for it"
-            ));
-            continue;
-        }
-        match recorded.get(path) {
-            Some(budget) if count <= budget => {},
-            Some(budget) => refusals.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, above the {budget} its row in {LEDGER} allows; --bless only lowers a row, so delete the comments that raised it"
-            )),
-            None => refusals.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, and {LEDGER} has no row for it; --bless writes no new row, so delete the comments"
-            )),
-        }
-    }
-    let total: usize = measured.values().sum();
-    match ceiling {
-        Some(ceiling) if total <= ceiling => {},
-        Some(ceiling) => refusals.push(format!(
-            "the tree holds {total} line(s) of refused comments, above the ceiling of {ceiling} in {CEILING}; --bless only lowers it, so delete the comments that raised it"
-        )),
-        None => refusals.push(format!(
-            "{CEILING} holds no ceiling, and --bless lowers one rather than setting it"
-        )),
-    }
-    if refusals.is_empty() {
-        let ledger = render_ledger(measured).map_err(|error| vec![error.to_string()])?;
-        let rendered_ceiling = render_ceiling(total).map_err(|error| vec![error.to_string()])?;
-        Ok((ledger, rendered_ceiling))
-    } else {
-        Err(refusals)
-    }
-}
-
-/// The ledger as `--bless` writes it.
-fn render_ledger(measured: &BTreeMap<String, usize>) -> io::Result<String> {
-    let mut out = String::new();
-    render_ledger_into(&mut out, measured)?;
-    Ok(out)
-}
-
-fn render_ledger_into<W: fmt::Write + ?Sized>(
-    out: &mut W,
-    measured: &BTreeMap<String, usize>,
-) -> io::Result<()> {
-    serialize_ledger(out, measured)
-        .map_err(|error| io::Error::other(format!("{LEDGER}: formatting failed: {error}")))
-}
-
-fn serialize_ledger<W: fmt::Write + ?Sized>(
-    out: &mut W,
-    measured: &BTreeMap<String, usize>,
-) -> fmt::Result {
-    out.write_str(&header::Marker::Hash.header())?;
-    out.write_str(concat!(
-        "\n",
-        "# The comment debt, written by `cargo run -p xtask -- comments --bless` and checked by `cargo run -p xtask -- comments`.\n",
-        "#\n",
-        "# Every row counts the lines of one source file that hold a comment other than its documentation, its SPDX header and a directive a tool reads (docs/design/comments.md).\n",
-        "# A count may fall and never rise, a file with no row may hold no such line, a file that holds none has no row, and the total is xtask/ceilings/comment-debt.txt.\n",
-        "# --bless lowers a row, drops a row whose file holds no such line, and writes no row that rose and no new one.\n",
-        "# engines/haskell/ and proofs/ never have a row.\n",
-        "\n",
-        "[files]\n",
-    ))?;
-    for (path, count) in measured {
-        writeln!(out, "\"{path}\" = {count}")?;
-    }
-    Ok(())
-}
-
-/// The ceiling as `--bless` writes it.
-fn render_ceiling(total: usize) -> io::Result<String> {
-    let mut out = String::new();
-    render_ceiling_into(&mut out, total)?;
-    Ok(out)
-}
-
-fn render_ceiling_into<W: fmt::Write + ?Sized>(out: &mut W, total: usize) -> io::Result<()> {
-    serialize_ceiling(out, total)
-        .map_err(|error| io::Error::other(format!("{CEILING}: formatting failed: {error}")))
-}
-
-fn serialize_ceiling<W: fmt::Write + ?Sized>(out: &mut W, total: usize) -> fmt::Result {
-    out.write_str(&header::Marker::Hash.header())?;
-    out.write_str(concat!(
-        "\n",
-        "# The most lines of refused comments the tree may hold: the total of docs/comment-debt.toml.\n",
-        "# `cargo run -p xtask -- comments --bless` lowers it, and nothing raises it.\n",
-        "\n",
-    ))?;
-    writeln!(out, "{total}")?;
-    Ok(())
-}
-
-/// Read the ledger's rows, and say what in it is not a row this gate can read.
-///
-/// A line written any other way is a finding rather than a line passed over, because a row the reader skipped is a budget the gate would never hold.
-fn read_ledger(text: &str) -> (BTreeMap<String, usize>, Vec<String>) {
-    let mut rows = BTreeMap::new();
-    let mut problems = Vec::new();
-    let mut inside = false;
-    for (number, line) in (1_usize..).zip(text.lines()) {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line == "[files]" && !inside {
-            inside = true;
-            continue;
-        }
-        let row = line.split_once('=').and_then(|(key, count)| {
-            Some((
-                shared::basic_string(key.trim())?,
-                match count.trim().parse::<usize>() {
-                    Ok(count) => count,
-                    Err(_) => return None,
-                },
-            ))
-        });
-        match row {
-            Some((path, count)) if inside => {
-                if rows.insert(path.to_owned(), count).is_some() {
-                    problems.push(format!("{LEDGER}:{number}: a second row for {path}"));
-                }
-            },
-            _ => problems.push(format!(
-                "{LEDGER}:{number}: `{line}` is not a `\"path\" = count` row under one [files] table"
-            )),
-        }
-    }
-    (rows, problems)
-}
-
-/// Read the ceiling: the one line of the file that is not blank and not a comment, which is a count.
-fn read_ceiling(text: &str) -> Option<usize> {
-    let mut values = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'));
-    let value = match values.next()?.parse() {
-        Ok(value) => value,
-        Err(_) => return None,
-    };
-    values.next().is_none().then_some(value)
-}
-
-/// Run the gate: read the tree, then check it against the ledger or, with `--bless`, write the ledger.
+/// Scan comments in every supported source language.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
-    let bless_asked = match arguments {
-        [] => false,
-        [flag] if flag == "--bless" => true,
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{NAME}: expected no argument or `--bless`, got {arguments:?}"),
-            ));
-        },
-    };
+    if !arguments.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{NAME}: expected no arguments, got {arguments:?}"),
+        ));
+    }
     let root = shared::workspace_root()?;
     let census = census(&root)?;
-    let ceiling_path = root.join(CEILING);
-    let ceiling = if fs::metadata(&ceiling_path).is_ok_and(|metadata| metadata.is_file()) {
-        read_ceiling(&fs::read_to_string(&ceiling_path)?)
-    } else {
-        None
-    };
-    let ledger_path = root.join(LEDGER);
-    let (recorded, problems) =
-        if fs::metadata(&ledger_path).is_ok_and(|metadata| metadata.is_file()) {
-            read_ledger(&fs::read_to_string(&ledger_path)?)
-        } else {
-            (BTreeMap::new(), Vec::new())
-        };
     println!(
-        "{NAME}: {total} line(s) of refused comments in {files} source file(s): {languages}; the ceiling is {ceiling}",
+        "{NAME}: {total} line(s) of refused comments in {files} source file(s): {languages}",
         total = census.total(),
-        files = census.debt.len(),
+        files = census.refused.len(),
         languages = census.summary(),
-        ceiling = ceiling.map_or_else(|| String::from("missing"), |ceiling| ceiling.to_string()),
     );
-    if bless_asked {
-        if !problems.is_empty() {
-            let mut refusals = problems;
-            refusals.push(format!(
-                "--bless writes nothing while {LEDGER} holds a line that is not a row"
-            ));
-            return Ok(refusals);
-        }
-        return blessed(&root, &census, &recorded, ceiling);
-    }
-    let mut violations: Vec<String> = census.unreadable.values().cloned().collect();
-    violations.extend(problems);
-    violations.extend(check(&census, &recorded, ceiling));
-    Ok(violations)
-}
-
-/// Write the lowered ledger and ceiling `--bless` asks for, or report why it may not.
-fn blessed(
-    root: &Path,
-    census: &Census,
-    recorded: &BTreeMap<String, usize>,
-    ceiling: Option<usize>,
-) -> io::Result<Vec<String>> {
-    if !census.unreadable.is_empty() {
-        let mut refusals: Vec<String> = census.unreadable.values().cloned().collect();
-        refusals.push(String::from(
-            "--bless writes nothing while a source cannot be read",
-        ));
-        return Ok(refusals);
-    }
-    let (ledger, bound) = match bless(&census.debt, recorded, ceiling) {
-        Ok(written) => written,
-        Err(refusals) => return Ok(refusals),
-    };
-    write::file(&root.join(LEDGER), ledger.as_bytes())?;
-    write::file(&root.join(CEILING), bound.as_bytes())?;
-    let dropped = recorded
-        .keys()
-        .filter(|path| !census.debt.contains_key(*path))
-        .count();
-    println!(
-        "{NAME}: wrote {LEDGER} and {CEILING}: {total} line(s) in {files} file(s), {dropped} row(s) dropped",
-        total = census.total(),
-        files = census.debt.len(),
-    );
-    Ok(Vec::new())
+    Ok(census.violations())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
-    use super::{
-        CEILING, Census, LEDGER, Language, bless, blessed, check, line_of, lines, read,
-        read_ceiling, read_ledger, render_ceiling, render_ceiling_into, render_ledger,
-        render_ledger_into, text, unmarked,
-    };
-    use crate::write::Scratch;
+    use super::{Census, Language, line_of, lines, read, text, unmarked};
 
-    /// A ledger of `rows`.
-    fn rows(rows: &[(&str, usize)]) -> BTreeMap<String, usize> {
-        rows.iter()
-            .map(|(path, count)| ((*path).to_owned(), *count))
-            .collect()
+    #[test]
+    fn each_comment_diagnostic_names_the_path_and_line() {
+        let mut census = Census::default();
+        census
+            .record("k.rs", Language::Rust, "fn f() {} // a\n\n// b\n")
+            .expect("scan");
+        let violations = census.violations();
+        assert_eq!(violations.len(), 2);
+        assert!(violations[0].starts_with("k.rs:1:"), "{violations:#?}");
+        assert!(violations[1].starts_with("k.rs:3:"), "{violations:#?}");
+        assert!(violations[0].contains("SPDX"));
     }
 
-    /// A census that found `debt`, in files that all open with their header.
-    fn measured(debt: &[(&str, usize)]) -> Census {
-        Census {
-            debt: rows(debt),
+    #[test]
+    fn scanning_reports_unreadable_sources_alongside_refused_comments() {
+        let mut census = Census::default();
+        census
+            .record("a.ml", Language::OCaml, "(* open")
+            .expect("scan");
+        census
+            .record("b.sh", Language::Shell, "#!/bin/sh\n# note\n")
+            .expect("scan");
+        let messages = census.violations();
+        assert_eq!(messages.len(), 2);
+        assert!(
+            messages
+                .iter()
+                .any(|line| line.starts_with("a.ml:1: an unterminated comment"))
+        );
+        assert!(messages.iter().any(|line| line.starts_with("b.sh:2:")));
+    }
+
+    #[test]
+    fn the_line_total_counts_the_same_locations_as_the_diagnostics() {
+        let census = Census {
+            refused: BTreeMap::from([
+                ("a.sh".to_owned(), vec![2, 5]),
+                ("b.ml".to_owned(), vec![3]),
+            ]),
             ..Census::default()
-        }
+        };
+        assert_eq!(census.total(), 3);
+        assert_eq!(census.total(), census.violations().len());
     }
 
     #[test]
@@ -816,184 +556,54 @@ mod tests {
     }
 
     #[test]
-    fn a_rise_a_new_row_and_a_row_where_debt_is_forbidden_fail() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("proofs/lean/X.lean", 1)]);
-        let mut census = measured(&[
-            ("a.rs", 4),
-            ("b.ml", 1),
-            ("c.sh", 1),
-            ("engines/haskell/A.hs", 2),
-        ]);
-        census.headless = BTreeSet::from([String::from("c.sh")]);
-        let found = check(&census, &recorded, Some(6));
-        assert_eq!(found.len(), 4, "{found:#?}");
-        assert!(found[0].starts_with("a.rs: 4 line(s)") && found[0].contains("allows 3"));
-        assert!(!found[0].contains("SPDX"));
-        assert!(found[1].starts_with("c.sh: 1 line(s)") && found[1].contains("allows 0"));
-        assert!(found[1].contains("SPDX header isn't the one docs/design/comments.md gives"));
-        assert!(
-            found[2].starts_with("engines/haskell/A.hs") && found[2].contains("no comment debt")
-        );
-        assert!(found[3].starts_with(LEDGER) && found[3].contains("proofs/lean/X.lean"));
-    }
-
-    #[test]
-    fn a_fall_above_zero_passes_and_the_ceiling_is_the_ledgers_total() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2)]);
-        let fallen = measured(&[("a.rs", 1), ("b.ml", 2)]);
-        assert_eq!(check(&fallen, &recorded, Some(5)), Vec::<String>::new());
-        let wrong = check(&fallen, &recorded, Some(9));
-        assert_eq!(wrong.len(), 1);
-        assert!(wrong[0].starts_with(CEILING) && wrong[0].contains("totals 5"));
-        let missing = check(&measured(&[]), &rows(&[]), None);
-        assert!(missing[0].starts_with(CEILING) && missing[0].contains("no ceiling"));
-    }
-
-    #[test]
-    fn a_row_whose_file_holds_nothing_or_is_gone_fails_unless_the_file_is_unreadable() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("gone.sh", 1)]);
-        let mut census = measured(&[("a.rs", 3)]);
-        let stale = check(&census, &recorded, Some(6));
-        assert_eq!(stale.len(), 2, "{stale:#?}");
-        assert!(stale[0].starts_with(LEDGER) && stale[0].contains("row for b.ml"));
-        assert!(stale[1].contains("row for gone.sh") && stale[1].contains("--bless` drops it"));
+    fn a_clean_file_in_one_language_cannot_offset_a_violation_in_another() {
+        let mut census = Census::default();
         census
-            .unreadable
-            .insert(String::from("b.ml"), String::from("b.ml:1: open"));
-        let found = check(&census, &recorded, Some(6));
-        assert_eq!(found.len(), 1, "{found:#?}");
-        assert!(found[0].contains("row for gone.sh"));
-    }
-
-    #[test]
-    fn bless_lowers_and_drops_rows_and_lowers_the_ceiling() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("gone.sh", 4)]);
-        let fallen = rows(&[("b.ml", 1), ("a.rs", 3)]);
-        let (ledger, ceiling) = bless(&fallen, &recorded, Some(9)).expect("only lower");
-        assert_eq!(read_ledger(&ledger), (fallen.clone(), Vec::new()));
-        assert_eq!(read_ceiling(&ceiling), Some(4));
-        assert!(ledger.find("\"a.rs\"") < ledger.find("\"b.ml\""));
-        bless(&fallen, &recorded, Some(4)).unwrap();
-    }
-
-    #[test]
-    fn bless_refuses_a_rise_a_new_row_a_forbidden_row_and_a_total_above_the_ceiling() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2)]);
-        let moved = rows(&[("a.rs", 1), ("b.ml", 2), ("c.sh", 2)]);
-        let new = bless(&moved, &recorded, Some(5)).expect_err("a new row");
-        assert_eq!(new.len(), 1, "{new:?}");
-        assert!(new[0].starts_with("c.sh: 2 line(s)") && new[0].contains("no row for it"));
-        let shifted = rows(&[("a.rs", 1), ("b.ml", 4)]);
-        let rose = bless(&shifted, &recorded, Some(5)).expect_err("a rise");
-        assert_eq!(rose.len(), 1, "{rose:?}");
-        assert!(rose[0].starts_with("b.ml: 4 line(s)") && rose[0].contains("above the 2"));
-        let fallen = rows(&[("a.rs", 3)]);
-        let above = bless(&fallen, &recorded, Some(2)).expect_err("above the ceiling");
-        assert!(above[0].contains("above the ceiling of 2"), "{above:?}");
-        bless(&fallen, &recorded, None).unwrap_err();
-        let forbidden = rows(&[("proofs/A.lean", 1)]);
-        let refused = bless(&forbidden, &forbidden, Some(1)).expect_err("forbidden");
-        assert!(refused[0].contains("no comment debt"), "{refused:?}");
-    }
-
-    #[test]
-    fn what_the_writers_write_the_readers_read_back() -> std::io::Result<()> {
-        if read_ceiling(&render_ceiling(12)?) != Some(12) {
-            return Err(std::io::Error::other("the ceiling failed its round trip"));
-        }
-        let ledger = render_ledger(&rows(&[("x.rs", 2)]))?;
-        if read_ledger(&ledger).0 != rows(&[("x.rs", 2)]) || !ledger.starts_with("# SPDX-") {
-            return Err(std::io::Error::other("the ledger failed its round trip"));
-        }
-        Ok(())
-    }
-
-    struct RejectAfter {
-        bytes: usize,
-    }
-
-    impl std::fmt::Write for RejectAfter {
-        fn write_str(&mut self, value: &str) -> std::fmt::Result {
-            self.bytes = self.bytes.checked_sub(value.len()).ok_or(std::fmt::Error)?;
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn serialization_preserves_sorted_rows_and_ceiling_bytes() -> std::io::Result<()> {
-        let measured = rows(&[("z.rs", 3), ("a.rs", 12)]);
-        let ledger = render_ledger(&measured)?;
-        if !ledger.ends_with("[files]\n\"a.rs\" = 12\n\"z.rs\" = 3\n")
-            || !render_ceiling(15)?.ends_with("\n15\n")
-        {
-            return Err(std::io::Error::other("the serialized debt bytes changed"));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn ledger_serialization_reports_every_rejected_prefix() -> std::io::Result<()> {
-        let measured = rows(&[("a.rs", 12), ("z.rs", 3)]);
-        let ledger = render_ledger(&measured)?;
-        for bytes in 0..ledger.len() {
-            let error = match render_ledger_into(&mut RejectAfter { bytes }, &measured) {
-                Ok(()) => {
-                    return Err(std::io::Error::other(format!(
-                        "a writer accepting {bytes} bytes reported a complete ledger"
-                    )));
-                },
-                Err(error) => error,
-            };
-            if error.kind() != std::io::ErrorKind::Other || !error.to_string().contains(LEDGER) {
-                return Err(std::io::Error::other("the ledger failure lost its context"));
-            }
-        }
-        render_ledger_into(
-            &mut RejectAfter {
-                bytes: ledger.len(),
-            },
-            &measured,
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn ceiling_serialization_reports_every_rejected_prefix() -> std::io::Result<()> {
-        const TOTAL_DEBT: usize = 15;
-        let ceiling = render_ceiling(TOTAL_DEBT)?;
-        for bytes in 0..ceiling.len() {
-            let error = match render_ceiling_into(&mut RejectAfter { bytes }, TOTAL_DEBT) {
-                Ok(()) => {
-                    return Err(std::io::Error::other(format!(
-                        "a writer accepting {bytes} bytes reported a complete ceiling"
-                    )));
-                },
-                Err(error) => error,
-            };
-            if error.kind() != std::io::ErrorKind::Other || !error.to_string().contains(CEILING) {
-                return Err(std::io::Error::other(
-                    "the ceiling failure lost its context",
-                ));
-            }
-        }
-        render_ceiling_into(
-            &mut RejectAfter {
-                bytes: ceiling.len(),
-            },
-            TOTAL_DEBT,
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn a_ledger_line_that_is_not_a_row_is_a_finding() {
-        let (found, problems) = read_ledger(
-            "# a\n\"early.rs\" = 1\n[files]\n\"a.rs\" = 2\n\"a.rs\" = 3\nb.rs = 4\n\"c.rs\" = many\n[files]\n",
+            .record("a.sh", Language::Shell, "echo ok\n")
+            .expect("script");
+        census
+            .record("b.ml", Language::OCaml, "let x = 1 (* comment *)\n")
+            .expect("module");
+        assert_eq!(census.total(), 1);
+        assert_eq!(census.refused["b.ml"], [1]);
+        assert!(
+            census
+                .summary()
+                .contains("shell 0 line(s) across 1 file(s) read")
         );
-        assert_eq!(found, rows(&[("a.rs", 3)]));
-        assert_eq!(problems.len(), 5, "{problems:#?}");
-        assert!(problems[0].contains(":2:"));
-        assert!(problems[1].contains("a second row for a.rs"));
+        assert!(
+            census
+                .summary()
+                .contains("ocaml 1 line(s) across 1 file(s) read")
+        );
+    }
+
+    #[test]
+    fn ordinary_comments_on_separate_lines_count_even_after_a_header() {
+        let mut census = Census::default();
+        let source = format!(
+            "{}\n// a\nfn run() {{}}\n\n// b\n",
+            super::header::Marker::Slashes.header()
+        );
+        census
+            .record("k.rs", Language::Rust, &source)
+            .expect("Rust source");
+        assert_eq!(census.refused["k.rs"].len(), 2);
+        assert!(census.headless.is_empty());
+        assert!(census.unreadable.is_empty());
+    }
+
+    #[test]
+    fn unreadable_sources_keep_their_own_paths_and_lines() {
+        let mut census = Census::default();
+        for (path, source) in [("b.ml", "x\n(* unfinished"), ("a.mli", "(* unfinished")] {
+            census.record(path, Language::OCaml, source).expect("scan");
+        }
+        assert_eq!(census.unreadable.len(), 2);
+        assert!(census.unreadable["a.mli"].starts_with("a.mli:1:"));
+        assert!(census.unreadable["b.ml"].starts_with("b.ml:2:"));
+        assert!(census.refused.is_empty());
+        assert_eq!(census.total(), 0);
     }
 
     #[test]
@@ -1008,7 +618,7 @@ mod tests {
         census
             .record("c.rs", Language::Rust, "fn f() {}\n")
             .expect("the fixture counts fit");
-        assert_eq!(census.debt, rows(&[("a.sh", 2)]));
+        assert_eq!(census.refused["a.sh"], [1, 2]);
         assert_eq!(census.total(), 2);
         assert!(census.headless.contains("a.sh") && census.headless.contains("c.rs"));
         assert_eq!(census.unreadable.len(), 1);
@@ -1022,43 +632,5 @@ mod tests {
             summary.ends_with("shell 2 line(s) across 1 file(s) read"),
             "{summary}"
         );
-    }
-
-    #[test]
-    fn bless_writes_both_files_and_nothing_while_it_refuses() {
-        let scratch = Scratch::new("comments-bless", &[]).expect("a scratch directory");
-        let mut census = Census::default();
-        census
-            .record("a.sh", Language::Shell, "# a\n")
-            .expect("the fixture counts fit");
-        let new = blessed(scratch.path(), &census, &rows(&[]), Some(9)).expect("runs");
-        assert!(new[0].contains("no row for it"), "{new:?}");
-        let rose = blessed(scratch.path(), &census, &rows(&[("a.sh", 0)]), Some(9)).expect("runs");
-        assert!(rose[0].contains("above the 0"), "{rose:?}");
-        std::fs::metadata(scratch.path().join(LEDGER)).unwrap_err();
-        let recorded = rows(&[("a.sh", 3), ("gone.sh", 1)]);
-        let written = blessed(scratch.path(), &census, &recorded, Some(4)).expect("runs");
-        assert!(written.is_empty(), "{written:?}");
-        let ledger = std::fs::read_to_string(scratch.path().join(LEDGER)).expect("the ledger");
-        assert_eq!(read_ledger(&ledger).0, rows(&[("a.sh", 1)]));
-        let ceiling = std::fs::read_to_string(scratch.path().join(CEILING)).expect("the ceiling");
-        assert_eq!(read_ceiling(&ceiling), Some(1));
-        census
-            .record("b.ml", Language::OCaml, "(* open")
-            .expect("the fixture counts fit");
-        let unreadable = blessed(scratch.path(), &census, &recorded, Some(9)).expect("runs");
-        assert!(
-            unreadable
-                .last()
-                .is_some_and(|last| last.contains("writes nothing"))
-        );
-    }
-
-    #[test]
-    fn a_ceiling_is_one_count_and_nothing_else() {
-        assert_eq!(read_ceiling("# a\n\n 7 \n"), Some(7));
-        assert_eq!(read_ceiling("# a\n"), None);
-        assert_eq!(read_ceiling("7\n8\n"), None);
-        assert_eq!(read_ceiling("seven\n"), None);
     }
 }

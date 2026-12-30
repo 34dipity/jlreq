@@ -124,3 +124,70 @@ fn the_lints_gate_holds_over_this_tree() -> Result<(), Box<dyn Error>> {
     ensure!(violations.is_empty(), "{violations:#?}");
     Ok(())
 }
+
+#[test]
+fn lint_checks_every_target_once_per_feature_selection() {
+    let plan = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args(["--color", "never", "--dry-run", "lint"])
+        .output()
+        .expect("the lint recipe");
+    let commands = std::str::from_utf8(&plan.stderr).expect("UTF-8 commands");
+    assert!(plan.status.success(), "{commands}");
+    assert_eq!(
+        commands.lines().collect::<Vec<_>>(),
+        [
+            "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+            "cargo clippy --workspace --all-targets --no-default-features -- -D warnings",
+        ]
+    );
+    assert!(xtask::gate("strict-clippy").is_none());
+}
+
+#[test]
+fn design_checks_the_repository_without_repeating_compiler_lints() {
+    let plan = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args(["--color", "never", "--dry-run", "design"])
+        .output()
+        .expect("the design recipe");
+    let commands = std::str::from_utf8(&plan.stderr).expect("UTF-8 commands");
+    assert!(plan.status.success(), "{commands}");
+    let tasks = commands
+        .lines()
+        .filter_map(|line| line.split(" -- ").nth(1));
+    let names = tasks.collect::<Vec<_>>();
+    assert_eq!(names.iter().filter(|&&name| name == "lints").count(), 1);
+    assert!(!names.contains(&"panics"));
+    assert!(xtask::gate("panics").is_none());
+    assert!(!names.contains(&"placeholder"));
+    assert!(xtask::gate("placeholder").is_none());
+}
+
+#[test]
+fn the_lints_command_reports_the_core_sources_it_checks() {
+    let run = xtask::command(std::ffi::OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .arg("lints")
+        .output()
+        .expect("run lints");
+    let output = std::str::from_utf8(&run.stdout).expect("UTF-8 output");
+    let errors = std::str::from_utf8(&run.stderr).expect("UTF-8 diagnostics");
+    assert!(run.status.success(), "{output}\n{errors}");
+    assert_eq!(output.matches("core crate(s)").count(), 1, "{output}");
+}
+
+#[test]
+fn rule_help_points_to_the_source_policies() {
+    for (command, policy) in [
+        ("comments", "docs/design/comments.md"),
+        ("lints", "docs/design/strictness.md"),
+    ] {
+        let help = xtask::command(std::ffi::OsStr::new("just"), &[])
+            .args(["--color", "never", "--show", command])
+            .output()
+            .expect("show recipe");
+        assert!(help.status.success());
+        let summary = std::str::from_utf8(&help.stdout).expect("UTF-8 help");
+        assert!(summary.contains(policy));
+        assert!(!summary.contains("ledger"));
+        assert!(!summary.contains("debt"));
+    }
+}

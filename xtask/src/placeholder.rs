@@ -2,56 +2,37 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The `placeholder` gate.
+//! Check core sources for unfinished code and suppressed lints.
 //!
-//! Rejects `todo!`, `unimplemented!`, `#[allow(` and `#[expect(` in the sources of the layout core.
-//! The hole it closes is measured rather than theoretical: a function body of `todo!()` draws no diagnostic from rustc or Clippy under this workspace's configuration,
-//! so an unwritten answer compiles, formats, lints and ships.
-//! Every other gate here asks whether the code says the right thing; this one asks whether it says anything at all.
-//!
-//! The second half is the first non-negotiable rule in `CONTRIBUTING.md` — no `allow` and no `ignore` — which until now was held by review alone.
-//! A suppression is caught wherever the attribute path is written, `cfg_attr` included, because what matters is the silenced finding rather than its spelling.
-//!
-//! Comments and literals are blanked before the scan, so prose naming a forbidden construct is not one and a string holding `"todo!()"` is data.
-//! Blanking keeps the line breaks, so a finding names the line it is written on.
-//!
-//! See `docs/design/api-spine.md` and `CONTRIBUTING.md`.
+//! The scanner reads untracked Rust files in the core and checks conditional attributes.
+//! It skips comments and literals and keeps line numbers for diagnostics.
 
 use std::fs;
 use std::io;
 
-use crate::shared::{self, Gate};
+use crate::shared;
 
-/// The `placeholder` gate, as the dispatcher sees it.
-pub(crate) const GATE: Gate = Gate {
-    name: "placeholder",
-    purpose: concat!(
-        "the layout core contains no unwritten body ",
-        "and no suppressed lint"
-    ),
-    reference: "docs/design/api-spine.md and CONTRIBUTING.md",
-    run,
-};
+/// Inspect the core even when the repository contains no other Rust sources.
+pub(crate) fn check() -> io::Result<Vec<String>> {
+    report(survey()?)
+}
 
-/// Scan every core source and gather the findings.
-/// Takes no arguments.
-///
-/// The census is printed rather than returned because a gate reports what it examined, not only what it objected to: a scan that reached no files must not be readable as a scan that found nothing wrong.
-fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
-    let survey = survey()?;
+fn report(survey: Survey) -> io::Result<Vec<String>> {
+    if survey.crates == 0 || survey.files == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the core lint check found no sources",
+        ));
+    }
     println!(
-        "{name}: examined {files} source file(s) in {crates} core crate(s)",
-        name = GATE.name,
-        files = survey.files,
-        crates = survey.crates
+        "lints: examined {} source file(s) in {} core crate(s)",
+        survey.files, survey.crates
     );
     Ok(survey.violations)
 }
 
 /// Why a deferred body may not appear in the layout core.
-const DEFERRED: &str = "a rule is written or it is absent, never deferred; rustc and Clippy \
-                        report nothing for an unwritten body, so it passes every other gate \
-                        here";
+const DEFERRED: &str = "a rule is written or it is absent, never deferred";
 
 /// Why a suppressed lint may not appear in the layout core.
 const SUPPRESSED: &str = "every gate is strict on purpose; make the code pass instead of \
@@ -580,6 +561,28 @@ mod tests {
     }
 
     #[test]
+    fn the_core_scan_must_read_sources_before_reporting_success() {
+        for (crates, files) in [(0, 0), (1, 0)] {
+            let empty = super::Survey {
+                crates,
+                files,
+                violations: Vec::new(),
+            };
+            let error = super::report(empty).expect_err("no sources");
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        }
+        let checked = super::Survey {
+            crates: 1,
+            files: 2,
+            violations: vec![String::from("unfinished function")],
+        };
+        assert_eq!(
+            super::report(checked).expect("two sources"),
+            ["unfinished function"]
+        );
+    }
+
+    #[test]
     fn the_gate_reads_the_core_and_finds_nothing_to_object_to() {
         let survey = survey().expect("the workspace manifest and sources are readable");
         assert!(survey.crates > 0, "the core has crates to examine");
@@ -589,7 +592,7 @@ mod tests {
         );
         assert!(
             survey.violations.is_empty(),
-            "run `cargo run -p xtask -- placeholder`: {violations:?}",
+            "run `just lints`: {violations:?}",
             violations = survey.violations
         );
     }

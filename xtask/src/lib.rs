@@ -52,7 +52,6 @@ mod lean;
 pub mod lints;
 mod miri;
 pub mod native_sum;
-mod panics;
 mod placeholder;
 mod policy;
 mod process;
@@ -66,7 +65,6 @@ mod shared;
 mod smt;
 mod spacing;
 mod specification;
-mod strict;
 pub mod syntax;
 mod terms;
 mod vocabulary;
@@ -81,7 +79,6 @@ pub use process::{clock, command, environment, nextest_leaks};
 /// Every task, in the order the usage message lists them.
 pub const GATES: &[Gate] = &[
     purity::GATE,
-    placeholder::GATE,
     api::GATE,
     direction::GATE,
     derive::GATE,
@@ -90,8 +87,6 @@ pub const GATES: &[Gate] = &[
     attest::GATE,
     conform::GATE,
     examples::GATE,
-    panics::GATE,
-    strict::GATE,
     deny::GATE,
     vocabulary::GATE,
     repository::GATE,

@@ -11,8 +11,7 @@ Code says what it does in its names and in its documentation, and nowhere beside
 A source file in this repository carries three kinds of comment and no fourth: its SPDX header, the documentation its language's documentation tool reads, and the few lines a tool reads as a directive.
 Every other comment is a second account of the code beside the first one, read by everybody working past it and checked by nothing, so it drifts from the code and nothing notices when it does.
 
-`just comments` holds the policy (`xtask/src/comments/`).
-Today's tree does not keep it yet, so the gate is a ratchet on the comments that are already there and a wall against new ones.
+`just comments` enforces the policy for every source file it reads.
 
 ## What each language keeps
 
@@ -112,18 +111,13 @@ The fourth is Haskell's and Lean's alike.
 A configuration file writes the same header in its own comment syntax, and a Markdown file writes the two lines inside one HTML comment with a blank line between them, as this file does.
 A header in any other form is not a header to the gate: its lines count as the comments they then are.
 
-## The ratchet
+## Diagnostics
 
-`docs/comment-debt.toml` counts, file by file, the lines that hold a refused comment.
-A line counts once however many comments it holds, and a line inside a block comment that holds nothing but whitespace does not count.
-`xtask/ceilings/comment-debt.txt` holds the ledger's total.
+The gate reports the path and line of each refused comment.
+Multiple comments on one line count once.
+A blank line within a block comment contributes nothing to the count.
+The summary reports how many files the lexer read and how many lines it refused in each language.
 
-The gate fails when a file's count rises, when a file with no row gains a refused comment, when a row names a file that holds no refused comment any more or is no longer a source the gate reads, when the ceiling is not the ledger's total, when a row names a file under `engines/haskell/` or `proofs/`, and when a source does not lex.
-A count that falls and stays above zero passes without a word, so the change that removes some of a file's comments does not have to touch the ledger.
-The change that removes the last one drops the file's row, because a row left behind would let the debt come back, to that file or to a new one at its path.
-
-`cargo run -p xtask -- comments --bless` only lowers.
-It writes each file's lower count, drops every row that budgets nothing, and lowers the ceiling to the new total.
-It refuses a file whose count rose above its row, a file with no row that holds a refused comment, a row under `engines/haskell/` or `proofs/`, and a total above the ceiling, and then writes nothing, so no new comment gets into the ledger through it, even where another file's fall leaves the total where it was.
-Code moved from one file to another does not bring its comments' rows with it through `--bless`.
-The commit that moves it either turns those comments into names and documentation on the way, or moves their counts between the two rows by hand, where the ledger's diff shows the row that rose beside the row that fell and the ceiling stays where it was.
+A source the lexer cannot read also fails the check.
+The diagnostic names the source, the line, and the reason.
+Fix the syntax and run `just comments` again.

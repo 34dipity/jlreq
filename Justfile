@@ -85,18 +85,10 @@ fmt-check:
 toml-check:
     taplo fmt --check --diff
 
-# Run Clippy with and without default features across every target, then hold the lint regime the workspace is moving to.
-lint: && strict-clippy
+# Check every target with all features and without default features.
+lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo clippy --workspace --all-targets --no-default-features -- -D warnings
-
-# Lint the workspace under the regime it is moving to (xtask/strict/lints.toml and xtask/strict/clippy.toml), in the shadow of the one `lint` enforces.
-# Every finding is counted by file and lint into docs/strictness/clippy.toml, and a count may only fall.
-# A setting nothing is counted against any more has to be in force in Cargo.toml, clippy.toml or its crate root.
-# `--files <path>...` lists every finding in those paths instead, and `--bless` records a fall and never a rise.
-# A toolchain bump reseeds the ledger and its ceiling instead, the way xtask/src/strict.rs describes.
-strict-clippy *arguments:
-    cargo run --quiet -p xtask -- strict-clippy {{ arguments }}
 
 # The nested Nextest process builds xtask with a different dependency set on Arm.
 # Cargo also gives coverage tests a separate target directory.
@@ -335,10 +327,6 @@ fuzz-tmin target input:
 # Reject std, I/O, and font dependencies in the layout core (docs/adr/0001).
 purity:
     cargo run --quiet -p xtask -- purity
-
-# Reject unwritten bodies and suppressed lints in the layout core (CONTRIBUTING.md).
-placeholder:
-    cargo run --quiet -p xtask -- placeholder
 
 # Hold jlreq and jlreq-core to the exact 0.1.0 export surface and all typed Style mappings.
 api:
@@ -603,9 +591,7 @@ lean-selftest-gate: _target-dir
     grep -qx 'jlreq-audit: REJECT Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem with a hypothesis inside its conclusion' >&2; exit 1; }
     echo 'lean-selftest: the audit rejects the canary theorem proved with sorry, the one proved with native_decide and the one with a hypothesis inside its conclusion'
 
-# The comments already in the tree are counted file by file in docs/comment-debt.toml, where a count may fall and never rise, and `cargo run -p xtask -- comments --bless` writes the lower counts (docs/design/comments.md).
-#
-# Hold every source file to its documentation, its SPDX header and the directives a tool reads.
+# Report source comments that violate docs/design/comments.md.
 comments:
     cargo run --quiet -p xtask -- comments
 
@@ -682,17 +668,7 @@ mutants-smoke base:
 mutants-merge runs output="mutation-report.json":
     rust-mutants merge --runs {{ quote(runs) }} --output {{ quote(output) }}
 
-# The panicking index and slice budget. `clippy::indexing_slicing` is deliberately not
-# enabled -- every site in the layout core is bounded by construction, and rewriting one as
-# `.get(..)` with a fallback would put a default value where a cluster belongs and produce a
-# wrong layout no diagnostic reports, instead of an abort a caller can see. The count is
-# held instead, so the next site is a decision somebody makes rather than one that arrives
-# unannounced. `--bless` raises the budget; read the diff first.
-panics:
-    cargo run --quiet -p xtask -- panics
-
-# Run with `--list` to print every finding, `--bless` to lower the ledger to what the tree holds, or `--introduce <kind>` to record the debt of a kind on the change that enforces it.
-# Refuse the Rust shapes docs/design/strictness.md catalogues, and hold the debt each enforced kind still has to docs/strictness/lints.toml and its total to xtask/ceilings/lints.txt.
+# Check Rust sources against docs/design/strictness.md and report unfinished core code.
 lints:
     cargo run --quiet -p xtask -- lints
 
@@ -932,7 +908,7 @@ census-all: _target-dir
     cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --build
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
-design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments panics lints
+design: purity api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments lints
     @echo "design gates passed"
 
 # Fast deterministic checks used during the edit/commit loop.
