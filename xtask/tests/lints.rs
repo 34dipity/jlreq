@@ -142,3 +142,20 @@ fn lint_checks_every_target_once_per_feature_selection() {
     );
     assert!(xtask::gate("strict-clippy").is_none());
 }
+
+#[test]
+fn design_checks_the_repository_without_repeating_compiler_lints() {
+    let plan = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args(["--color", "never", "--dry-run", "design"])
+        .output()
+        .expect("the design recipe");
+    let commands = std::str::from_utf8(&plan.stderr).expect("UTF-8 commands");
+    assert!(plan.status.success(), "{commands}");
+    let tasks = commands
+        .lines()
+        .filter_map(|line| line.split(" -- ").nth(1));
+    let names = tasks.collect::<Vec<_>>();
+    assert_eq!(names.iter().filter(|&&name| name == "lints").count(), 1);
+    assert!(!names.contains(&"panics"));
+    assert!(xtask::gate("panics").is_none());
+}

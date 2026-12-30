@@ -52,7 +52,6 @@ mod lean;
 pub mod lints;
 mod miri;
 pub mod native_sum;
-mod panics;
 mod placeholder;
 mod policy;
 mod process;
@@ -89,7 +88,6 @@ pub const GATES: &[Gate] = &[
     attest::GATE,
     conform::GATE,
     examples::GATE,
-    panics::GATE,
     deny::GATE,
     vocabulary::GATE,
     repository::GATE,

@@ -674,15 +674,6 @@ mutants-smoke base:
 mutants-merge runs output="mutation-report.json":
     rust-mutants merge --runs {{ quote(runs) }} --output {{ quote(output) }}
 
-# The panicking index and slice budget. `clippy::indexing_slicing` is deliberately not
-# enabled -- every site in the layout core is bounded by construction, and rewriting one as
-# `.get(..)` with a fallback would put a default value where a cluster belongs and produce a
-# wrong layout no diagnostic reports, instead of an abort a caller can see. The count is
-# held instead, so the next site is a decision somebody makes rather than one that arrives
-# unannounced. `--bless` raises the budget; read the diff first.
-panics:
-    cargo run --quiet -p xtask -- panics
-
 # Run with `--list` to print every finding, `--bless` to lower the ledger to what the tree holds, or `--introduce <kind>` to record the debt of a kind on the change that enforces it.
 # Refuse the Rust shapes docs/design/strictness.md catalogues, and hold the debt each enforced kind still has to docs/strictness/lints.toml and its total to xtask/ceilings/lints.txt.
 lints:
@@ -924,7 +915,7 @@ census-all: _target-dir
     cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --build
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
-design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments panics lints
+design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments lints
     @echo "design gates passed"
 
 # Fast deterministic checks used during the edit/commit loop.
