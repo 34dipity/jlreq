@@ -69,15 +69,33 @@ fn completed(report: &str) -> bool {
     })
 }
 
+fn count(number: &str, current: &str) -> io::Result<usize> {
+    let value = if number == "current" {
+        super::current_milestone(current)
+            .filter(|_| milestone_entries(current).all(|s| s.bytes().all(|b| b.is_ascii_digit())))
+    } else {
+        number
+            .parse::<usize>()
+            .ok()
+            .filter(|_| number.bytes().all(|b| b.is_ascii_digit()))
+    };
+    value
+        .filter(|n| *n > 0)
+        .ok_or_else(|| input("expected a positive milestone number"))
+}
+
 fn run(args: &[String]) -> io::Result<Vec<String>> {
     let [name, number] = args else {
-        return Err(input("usage: engine-milestone ENGINE NUMBER"));
+        return Err(input("usage: engine-milestone ENGINE NUMBER|current"));
     };
-    let count = number
-        .parse::<usize>()
-        .map_err(|_| input("expected a milestone number"))?;
     let manifest = commands::named(name)?;
     let root = shared::workspace_root()?;
+    let current = if number == "current" {
+        fs::read_to_string(root.join(format!("engines/{name}/milestones/CURRENT")))?
+    } else {
+        String::new()
+    };
+    let count = count(number, &current)?;
     let paths = process::tracked_paths(&root, &[])?;
     let lists =
         milestone_lists(&paths, |p| fs::read_to_string(root.join(p)))?.map_err(io::Error::other)?;
@@ -122,7 +140,20 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{completed, select};
+    use super::{completed, count, select};
+
+    #[test]
+    fn accept_positive_milestones_and_the_manifest_selection() {
+        assert_eq!(count("current", "3 # approved\n").ok(), Some(3));
+        assert_eq!(count("1", "3").ok(), Some(1));
+        assert_eq!(count("01", "").ok(), Some(1));
+        for invalid in ["", "0", "+1", "-1", "1 2", "1\n2", "1#"] {
+            assert!(count(invalid, "3").is_err());
+        }
+        for invalid in ["", "0", "+1", "1\n2", "-1"] {
+            assert!(count("current", invalid).is_err());
+        }
+    }
 
     #[test]
     fn require_a_protocol_test_to_pass() {
