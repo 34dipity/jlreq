@@ -3,7 +3,7 @@
 
 //! A region plan and its input lines for both the harness and the behavior lock.
 
-use jlreq_core::{InputError, RegionPlan};
+use jlreq_core::{FlowLine, InputError, RegionPlan};
 
 const REGION_EXTENT_INDEX: usize = 0;
 const LINE_GAP_INDEX: usize = 1;
@@ -53,6 +53,45 @@ pub(crate) fn plan(data: &[u8]) -> Option<Result<RegionPlan, InputError>> {
     Some(plan.build())
 }
 
+/// Bound the number of lines because the search takes quadratic time.
+const MAX_LINES: usize = 512;
+const LINE_DATA_START: usize = 8;
+const LINE_CHUNK_BYTES: usize = 2;
+const LINE_EXTENT_SCALE: i32 = 8;
+const LINE_CONTROL_INDEX: usize = 1;
+const PARAGRAPH_START_FLAG: u8 = 0x40;
+const SOURCE_RANGE_STRIDE: usize = 3;
+const REGION_BREAK_FLAG: u8 = 0x80;
+
+pub(crate) fn lines(data: &[u8], mut rejected: impl FnMut(&InputError)) -> Option<Vec<FlowLine>> {
+    let body = data.get(LINE_DATA_START..).unwrap_or_default();
+    let mut run = Vec::new();
+    let mut paragraph = 0_usize;
+    for (at, chunk) in body.chunks(LINE_CHUNK_BYTES).take(MAX_LINES).enumerate() {
+        let extent =
+            i32::from(chunk.first().copied().unwrap_or_default()).checked_mul(LINE_EXTENT_SCALE)?;
+        let control = chunk.get(LINE_CONTROL_INDEX).copied().unwrap_or_default();
+        if control & PARAGRAPH_START_FLAG != 0 {
+            paragraph = paragraph.checked_add(1)?;
+        }
+        let start = at.checked_mul(SOURCE_RANGE_STRIDE)?;
+        let end = start.checked_add(SOURCE_RANGE_STRIDE)?;
+        match FlowLine::new(
+            start..end,
+            jlreq_core::BlockExtent::from_units(extent),
+            paragraph,
+        ) {
+            Ok(line) => run.push(if control & REGION_BREAK_FLAG == 0 {
+                line
+            } else {
+                line.starting_a_region()
+            }),
+            Err(error) => rejected(&error),
+        }
+    }
+    Some(run)
+}
+
 #[test]
 fn the_region_header_overlaps_the_extent_list_and_uses_the_full_count() {
     let bytes = [1, 63, 4, 8, 3, 1, 255];
@@ -69,4 +108,22 @@ fn the_region_header_overlaps_the_extent_list_and_uses_the_full_count() {
         .expect("valid plan");
     assert_eq!(short.extents(), []);
     assert_eq!(short.count(), None);
+}
+
+#[test]
+fn the_region_input_stops_at_512_lines_and_preserves_each_forced_break() {
+    let mut bytes = vec![0; 8];
+    bytes.extend([2, 0xc0, 3]);
+    let partial = lines(&bytes, |_| panic!("valid line")).expect("in range");
+    assert_eq!(partial.len(), 2);
+    assert!(partial[0].starts_region());
+    assert_eq!(partial[0].block_extent().units(), 16);
+    assert_eq!(partial[1].paragraph(), 1);
+    assert!(!partial[1].starts_region());
+    bytes.resize(8 + 2 * 513, 0xff);
+    let full = lines(&bytes, |_| panic!("valid line")).expect("in range");
+    assert_eq!(full.len(), 512);
+    assert_eq!(full[511].range(), 1533..1536);
+    assert_eq!(full[511].paragraph(), 512);
+    assert!(full[511].starts_region());
 }

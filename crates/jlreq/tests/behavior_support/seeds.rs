@@ -18,7 +18,7 @@ use jlreq::{
 };
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
-    Alignment, Break, Cluster, Composer, CompositionLimits, Construct, FlowLine, Frame, InputError,
+    Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, InputError,
     Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabStop as CoreTabStop,
 };
 
@@ -408,31 +408,8 @@ fn region_flow(data: &[u8]) -> Result<Record, BehaviorError> {
         },
     };
 
-    let body = data.get(8..).unwrap_or_default();
-    let mut run = Vec::new();
-    let mut paragraph = 0_usize;
-    for (at, chunk) in body.chunks(2).take(512).enumerate() {
-        let extent = i32::from(chunk.first().copied().unwrap_or_default())
-            .checked_mul(8)
-            .ok_or("extent overflow")?;
-        let control = chunk.get(1).copied().unwrap_or_default();
-        if control & 0x40 != 0 {
-            paragraph = paragraph.checked_add(1).ok_or("paragraph overflow")?;
-        }
-        let start = at.checked_mul(3).ok_or("line offset overflow")?;
-        match FlowLine::new(
-            start..start.checked_add(3).ok_or("invalid line end")?,
-            jlreq_core::BlockExtent::from_units(extent),
-            paragraph,
-        ) {
-            Ok(line) => run.push(if control & 0x80 == 0 {
-                line
-            } else {
-                line.starting_a_region()
-            }),
-            Err(error) => input_error(&mut record, &error),
-        }
-    }
+    let run = flow_input::lines(data, |error| input_error(&mut record, error))
+        .ok_or("flow line overflow")?;
 
     record.label("flow");
     record.count(run.len());
