@@ -1600,7 +1600,7 @@ mod tests {
             b"jobs:\n",
         )
         .expect("workflow seed");
-        assert!(inspect().is_empty());
+        assert_eq!(inspect(), Vec::<String>::new());
     }
 
     #[test]
