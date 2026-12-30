@@ -224,6 +224,7 @@ items = [
   "compose",
   "flow",
   "compose_traced",
+  "is_unified_ideograph",
   "axis",
   "style",
   "trace",
