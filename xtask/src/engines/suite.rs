@@ -25,7 +25,11 @@ fn input(reason: &str) -> io::Error {
 fn select(lists: &[String], suite: &str) -> io::Result<String> {
     let mut wanted = BTreeSet::new();
     for list in lists {
-        for id in milestone_entries(list) {
+        let mut entries = milestone_entries(list).peekable();
+        if entries.peek().is_none() {
+            return Err(input("a milestone contains no case IDs"));
+        }
+        for id in entries {
             if !wanted.insert(id) {
                 return Err(input(&format!("duplicate milestone case {id}")));
             }
@@ -34,6 +38,7 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
     if wanted.is_empty() {
         return Err(input("the milestone selects no cases"));
     }
+    let mut seen = BTreeSet::new();
     let mut selected = String::new();
     for line in suite.lines().filter(|line| !line.trim().is_empty()) {
         let record = Json::parse(line).map_err(|_| input("invalid suite entry"))?;
@@ -41,6 +46,9 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
             .get("id")
             .and_then(Json::as_text)
             .ok_or_else(|| input("missing suite ID"))?;
+        if !seen.insert(id.to_owned()) {
+            return Err(input(&format!("duplicate suite case {id}")));
+        }
         if wanted.remove(id) {
             selected.push_str(line);
             selected.push('\n');
@@ -99,4 +107,28 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
         return Err(io::Error::other("engine suite failed"));
     }
     Ok(Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select;
+
+    #[test]
+    fn milestones_match_top_level_ids_once_in_suite_order() {
+        let first = r#"{"nested":{"id":"middle"},"id":"first"}"#;
+        let second = r#"{"id":"middle"}"#;
+        let third = r#"{"id":"last"}"#;
+        let source = format!("{first}\n{second}\n{third}\n");
+        let lists = ["last # comment", "  first\n"].map(str::to_owned);
+        assert_eq!(
+            select(&lists, &source).expect("two milestones"),
+            format!("{first}\n{third}\n")
+        );
+        assert!(select(&lists, &format!("{source}{first}\n")).is_err());
+        assert!(select(&["first".into(), " first".into()], &source).is_err());
+        assert!(select(&["last".into(), "# empty".into()], &source).is_err());
+        assert!(select(&["middle".into()], first).is_err());
+        assert!(select(&lists, r#"{"id":3}"#).is_err());
+        assert!(select(&lists, "{").is_err());
+    }
 }
