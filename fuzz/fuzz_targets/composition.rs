@@ -10,85 +10,19 @@
 
 #![no_main]
 
+#[path = "../../crates/jlreq/tests/behavior_support/composition_input.rs"]
+mod composition_input;
 mod entry;
-
 mod support;
 
 use std::hint::black_box;
-use std::num::NonZeroUsize;
 
+use composition_input::byte;
 use jlreq_core::{
-    Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, Paragraph, Ruby,
-    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
+    Alignment, Break, Cluster, Composer, Frame, Paragraph, ShapedText, Size, Style, TabAlignment,
+    TabStop, Widow, WritingMode,
 };
 use support::{assert_ok, byte_text};
-
-const MAX_TRACED_CLUSTERS: usize = 24;
-
-/// The byte at `index`, counting round the input again as often as `index` requires, and 0 for an empty input.
-fn byte(data: &[u8], index: usize) -> u8 {
-    NonZeroUsize::new(data.len())
-        .and_then(|length| data.get(index % length))
-        .copied()
-        .unwrap_or_default()
-}
-
-fn character_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
-    let mut characters = text.char_indices();
-    std::iter::from_fn(move || {
-        let (start, _) = characters.next()?;
-        Some(start..characters.offset())
-    })
-}
-
-/// One full-em cluster of 500 units per character of `source`, at a 500-unit em.
-fn annotation(source: &str) -> Option<ShapedText> {
-    let clusters = character_ranges(source)
-        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(500)));
-    let size = assert_ok(Size::square(500), "a 500-unit em is a size")?;
-    assert_ok(
-        ShapedText::new(source, size, Frame::FullEm, clusters),
-        "one cluster per character is a shaped text",
-    )
-}
-
-/// The construct `selector` picks, over the first cluster of the base text.
-fn structure(selector: u8, base_end: usize) -> Option<Construct> {
-    let range = 0..base_end;
-    match selector % 9 {
-        0 => {
-            let reading = annotation("かな")?;
-            let run = RubyRun::new(range.clone(), 0..reading.source().len());
-            let ruby = assert_ok(
-                Ruby::new(RubyKind::Group, range, reading, [run]),
-                "one run over the whole base and the whole reading is a group ruby",
-            )?;
-            Some(Construct::ruby(ruby))
-        },
-        1 => Some(Construct::tate_chu_yoko(range)),
-        2 => Some(Construct::emphasis_dots(range, '・')),
-        3 => Some(Construct::warichu(range)),
-        4 => Some(Construct::furiwake(
-            range,
-            1,
-            jlreq_core::BlockExtent::zero(),
-        )),
-        5 => Some(Construct::jidori(range, 2)),
-        6 => Some(Construct::reference_mark(range, annotation("※")?)),
-        7 => Some(Construct::script(range, annotation("注")?)),
-        _ => Some(Construct::formula(range)),
-    }
-}
-
-const fn style(selector: u8) -> Style {
-    match selector % 5 {
-        0 => Style::jlreq_2020(),
-        1 => Style::book_2020(),
-        2 => Style::magazine_2020(),
-        3 => Style::newspaper_2020(),
-        _ => Style::jis_reading_2020(),
-    }
-}
 
 fn shaped_sample(data: &[u8]) -> Option<(ShapedText, usize)> {
     if data.is_empty() {
@@ -113,7 +47,7 @@ fn shaped_sample(data: &[u8]) -> Option<(ShapedText, usize)> {
         3 => 1_000,
         _ => i32::MAX,
     };
-    let clusters = character_ranges(&source)
+    let clusters = composition_input::character_ranges(&source)
         .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
         .collect::<Vec<_>>();
     let first = clusters.first()?;
@@ -160,10 +94,10 @@ fn sample_paragraph(data: &[u8]) -> Option<Paragraph> {
             })
             .collect()
     };
-    let constructs = use_structure
-        .then(|| structure(byte(data, 6), base_end))
-        .flatten()
-        .into_iter();
+    let constructs = assert_ok(
+        composition_input::structure(data, base_end),
+        "the first cluster accepts a constructed sample",
+    )?;
     let tabs = source
         .contains('\t')
         .then(|| {
@@ -214,13 +148,9 @@ fn exercise(data: &[u8]) {
     let Some(paragraph) = sample_paragraph(data) else {
         return;
     };
-    let limits = if byte(data, 12) & 1 == 0 {
-        CompositionLimits::default()
-    } else {
-        CompositionLimits::default().with_max_search_transitions(usize::from(byte(data, 13)))
-    };
+    let limits = composition_input::limits(data);
     let mut composer = Composer::with_limits(limits);
-    let chosen = style(byte(data, 14));
+    let chosen = composition_input::style(data);
     match composer.compose(&paragraph, &chosen) {
         Ok(layout) => {
             for line in layout.lines() {
@@ -231,7 +161,7 @@ fn exercise(data: &[u8]) {
             let report = jlreq_core::verify::inspect(&layout, &paragraph);
             assert!(report.is_sound(), "unsound layout: {report}");
 
-            if paragraph.text().clusters().len() <= MAX_TRACED_CLUSTERS {
+            if paragraph.text().clusters().len() <= composition_input::MAX_TRACED_CLUSTERS {
                 let mut trace =
                     jlreq_core::trace::Trace::with_categories(jlreq_core::trace::Categories::ALL);
                 if let Some(traced) = assert_ok(

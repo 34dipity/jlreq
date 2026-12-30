@@ -366,6 +366,17 @@ fn layout_seeds_share_the_text_options_and_document() {
 
 /// The compiler refuses an unused import, so these items show that the harness wraps its input and lays out text.
 #[test]
+fn composition_seeds_share_the_construct_style_and_limits() {
+    let missing = missing_decoder_calls(
+        "composition",
+        "composition_input",
+        &["structure", "style", "limits"],
+    )
+    .expect("the harness and lock source");
+    assert_eq!(missing, [""; 0]);
+}
+
+#[test]
 fn the_font_harness_shapes_the_fonts_of_a_native_test() {
     let harness = read("fuzz/fuzz_targets/font_name_table.rs").expect("the harness");
     let harness = xtask::syntax::parse_file(&harness).expect("a Rust file");
