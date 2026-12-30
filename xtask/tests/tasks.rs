@@ -1494,3 +1494,18 @@ fn every_expect_attribute_in_the_tree_says_why() -> Result<(), TestError> {
     );
     Ok(())
 }
+
+#[test]
+fn select_milestones_without_a_second_manifest_parser() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    assert!(!list.contains_key("_manifest"));
+    assert_eq!(
+        list.get("_engine-milestone").expect("runner").body,
+        ["cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}"]
+    );
+    for name in ["haskell", "ocaml", "racket"] {
+        let gate = list.get(&format!("{name}-gate")).expect("engine");
+        assert_eq!(gate.body, [format!("just {name}-milestone current")]);
+    }
+}

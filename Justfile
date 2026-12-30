@@ -678,7 +678,7 @@ ocaml-milestone m: ocaml-test
 
 # Full verification requires the cumulative suite through the OCaml milestone.
 ocaml-gate:
-    just ocaml-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/ocaml/milestones/CURRENT)"
+    just ocaml-milestone current
 
 # Build the independent Racket reference engine (engines/racket/README.md).
 #
@@ -715,7 +715,7 @@ racket-milestone m: test-engine-racket
 
 # Full verification requires the cumulative suite through the Racket milestone.
 racket-gate:
-    just racket-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/racket/milestones/CURRENT)"
+    just racket-milestone current
 
 # Check the Haskell source proofs and reject the changes made by the negative controls.
 haskell-proof:
@@ -747,49 +747,16 @@ haskell-milestone m: haskell-test
 
 # Run the Haskell milestone this engine claims.
 haskell-gate:
-    just haskell-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/haskell/milestones/CURRENT)"
+    just haskell-milestone current
 
 # Compare one census against the independent Haskell engine.
 census-haskell kind:
     just census-engine haskell {{ quote(kind) }}
 
-# One value engines/<engine>/engine.toml states.
-# `xtask engines` and `xtask repository` hold every manifest to one `key = "value"` to a line and nothing else, which is the form this reads, so the two readers read the same file the same way.
-[private]
-_manifest engine key:
-    @sed -n 's/^{{ key }} = "\(.*\)"$/\1/p' engines/{{ engine }}/engine.toml | grep . || { echo "engines/{{ engine }}/engine.toml states no {{ key }}" >&2; exit 1; }
-
-# Run the cases of milestones M1 through M<m> against one engine, at the executable its manifest names.
-# The body of every `<engine>-milestone`, which builds and tests the engine first.
-# The milestone files partition the suite, so the selection must find exactly as many cases as it named — an identifier matching nothing (a typo, or a case renamed in the suite) would otherwise shrink the gate without saying so.
-# The selection is written under target/<engine>-milestone/, and nothing reads it but the run that just wrote it.
+# Run the protocol and cumulative cases in their original suite order.
 [private]
 _engine-milestone engine m: _target-dir
-    #!/bin/sh
-    set -eu
-    engine={{ quote(engine) }}
-    milestone={{ quote(m) }}
-    case $milestone in
-        '' | *[!0-9]*) echo "a milestone is a number, and $milestone is not one" >&2; exit 2 ;;
-    esac
-    if [ "$milestone" -eq 0 ]; then
-        echo 'a required engine suite must select at least one milestone' >&2
-        exit 1
-    fi
-    executable=$(just _manifest "$engine" executable)
-    JLREQ_TEST_ENGINE="$PWD/$executable" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_
-    directory=target/$engine-milestone
-    mkdir -p "$directory"
-    : > "$directory/ids.txt"
-    i=1
-    while [ "$i" -le "$milestone" ]; do
-        sed -e 's/#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e 's|.*|"id":"&",|' "crates/jlreq-conformance/milestones/M$i.ids" >> "$directory/ids.txt"
-        i=$((i + 1))
-    done
-    test -s "$directory/ids.txt"
-    grep -F -f "$directory/ids.txt" crates/jlreq-conformance/suite.ndjson > "$directory/suite.ndjson"
-    test "$(wc -l < "$directory/ids.txt")" -eq "$(wc -l < "$directory/suite.ndjson")" || { echo "a milestone identifier names no case in the built-in suite" >&2; exit 1; }
-    cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson"
+    cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}
 
 # Run each installed reference engine as a convenience during development.
 conform-engines:
