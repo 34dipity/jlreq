@@ -365,6 +365,65 @@ mod tests {
     use crate::process;
     use crate::write::Scratch;
 
+    fn check_clippy(source: &str, diagnostic: Option<&str>) {
+        let root = crate::shared::workspace_root().expect("workspace root");
+        for (manifest, scope) in [("Cargo.toml", "workspace."), ("fuzz/Cargo.toml", "")] {
+            let text = fs::read_to_string(root.join(manifest)).expect("workspace lint table");
+            let (_, tail) = text
+                .split_once(&format!("[{scope}lints.clippy]"))
+                .expect("Clippy settings");
+            let (table, _) = tail
+                .split_once(&format!("[{scope}lints.rust]"))
+                .expect("Rust settings");
+            let package = format!(
+                "[workspace]\n[package]\nname = \"lint-check\"\nversion = \"0.0.0\"\n\
+                 edition = \"2024\"\npublish = false\n[lints.clippy]{table}"
+            );
+            let fixture = Scratch::new(
+                "clippy-policy",
+                &[("Cargo.toml", &package), ("src/lib.rs", source)],
+            )
+            .expect("Clippy fixture");
+            let result = process::cargo(
+                fixture.path(),
+                &[
+                    "clippy",
+                    "--quiet",
+                    "--offline",
+                    "--tests",
+                    "--color",
+                    "never",
+                ]
+                .map(std::ffi::OsStr::new),
+                &[
+                    (
+                        "CARGO_TARGET_DIR",
+                        fixture.path().join("target").as_os_str(),
+                    ),
+                    ("CLIPPY_CONF_DIR", root.as_os_str()),
+                ],
+            )
+            .expect("Clippy runs");
+            let output = result.stderr_text().expect("Clippy diagnostics");
+            assert_eq!(
+                result.succeeded(),
+                diagnostic.is_none(),
+                "{manifest}: {output}"
+            );
+            if let Some(message) = diagnostic {
+                assert!(output.contains(message), "{manifest}: {output}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_checked_lookup_passes_both_clippy_configurations() {
+        check_clippy(
+            "#[must_use] pub fn at(data: &[u8], n: usize) -> Option<u8> { data.get(n).copied() }",
+            None,
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }

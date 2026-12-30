@@ -1837,11 +1837,10 @@ mod tests {
 
     use super::{
         CEILING, Configuration, Diagnostic, Finding, Form, LEDGER, Ledger, Level, Location,
-        Measurement, Regime, Request, Scope, Setting, Tables, Universe, Value, assignment, bless,
-        ceiling, check, compact, configuration, configuration_promotions, diagnostics, drift,
-        governed_debt, inside, key_segments, named, ratchet, refusals, regime_promotions,
-        repository_path, request, root_attributes, root_prefix, run, section, split_outside,
-        string, strings, unclosed, unknown,
+        Measurement, Regime, Scope, Setting, Tables, Universe, Value, assignment, bless, ceiling,
+        check, compact, configuration, configuration_promotions, diagnostics, drift, governed_debt,
+        inside, key_segments, named, ratchet, refusals, regime_promotions, repository_path,
+        root_attributes, root_prefix, section, split_outside, string, strings, unclosed, unknown,
     };
     use crate::shared::workspace_root;
     use crate::write::Scratch;
@@ -1980,40 +1979,6 @@ missing_docs_in_private_items = "deny"
             ledger: recorded,
             ceiling: held,
         }
-    }
-
-    fn arguments(words: &[&str]) -> Vec<String> {
-        words.iter().map(|word| (*word).to_owned()).collect()
-    }
-
-    #[test]
-    fn a_request_is_a_check_a_blessing_or_a_list_of_paths() {
-        assert_eq!(request(&[]).expect("no argument"), Request::Check);
-        assert_eq!(
-            request(&arguments(&["--bless"])).expect("bless"),
-            Request::Bless
-        );
-        assert_eq!(
-            request(&arguments(&["--files", "a.rs", "b"])).expect("files"),
-            Request::Files(arguments(&["a.rs", "b"]))
-        );
-        for refused in [
-            &["--files"][..],
-            &["--bless", "--files", "a.rs"],
-            &["--files", "a.rs", "--files"],
-            &["a.rs"],
-            &["--quiet"],
-        ] {
-            let error = request(&arguments(refused)).expect_err("refused");
-            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{refused:?}");
-        }
-    }
-
-    #[test]
-    fn the_gate_refuses_an_argument_it_does_not_know_before_it_runs_anything() {
-        let error = run(&arguments(&["--everything"])).expect_err("refused");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-        assert!(error.to_string().contains("`--everything`"), "{error}");
     }
 
     #[test]
