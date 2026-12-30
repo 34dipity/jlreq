@@ -607,6 +607,51 @@ fn the_test_sequence_refuses_an_unknown_name_or_extra_arguments() {
     }
 }
 
+fn commands(recipe: &Recipe) -> io::Result<Vec<String>> {
+    let mut result = Vec::new();
+    for line in &recipe.body {
+        if let Some((prefix, name)) = line.split_once("cargo run --quiet -p xtask -- test-series ")
+        {
+            for args in xtask::test_commands(name)? {
+                result.push(format!("{prefix}cargo {args}"));
+            }
+        } else {
+            result.push(line.clone());
+        }
+    }
+    Ok(result)
+}
+
+#[test]
+fn local_and_ci_tests_share_the_checks_after_the_workspace_run() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    for (name, first) in [
+        ("test", "cargo nextest run --workspace --all-features"),
+        (
+            "test-ci",
+            "cargo nextest run --profile ci --workspace --all-features",
+        ),
+    ] {
+        let recipe = list.get(name).expect("workspace tests");
+        assert_eq!(
+            recipe.body,
+            [format!("cargo run --quiet -p xtask -- test-series {name}")]
+        );
+        let steps = commands(recipe).expect("registered sequence");
+        assert_eq!(
+            steps,
+            [
+                first,
+                "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget",
+                "cargo nextest run --no-tests=fail --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget",
+                "cargo test -p jlreq-conformance --test transport --all-features",
+                "cargo test --workspace --doc --all-features",
+            ]
+        );
+    }
+}
+
 const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     (
         "test-ci",
@@ -924,7 +969,7 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
     for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
-            recipe.body.iter().any(|line| line == command)
+            commands(recipe)?.iter().any(|line| line == command)
                 && !recipe.body.iter().any(|line| line == "exit 0"),
             "{name} must run {command} without an early success"
         );

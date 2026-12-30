@@ -97,15 +97,9 @@ lint:
 _nextest-leak-fixture:
     cargo test --locked -p xtask --test nextest_leaks --no-run
 
-# Run the workspace suite. Nextest runs ordinary harnessed tests process-per-test. Cargo
-# separately runs the harness-free synthetic transport executable and doctests, neither of
-# which nextest currently executes.
+# Run the workspace, search budget, transport, and documentation tests.
 test: _nextest-leak-fixture
-    cargo nextest run --workspace --all-features
-    cargo nextest run -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget
-    cargo nextest run --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget
-    cargo test -p jlreq-conformance --test transport --all-features
-    cargo test --workspace --doc --all-features
+    cargo run --quiet -p xtask -- test-series test
 
 # Ask every soundness invariant of every layout this workspace can build.
 #
@@ -129,11 +123,7 @@ verify:
 
 # Run the complete test suite with the non-fail-fast CI profile.
 test-ci: _nextest-leak-fixture
-    cargo nextest run --profile ci --workspace --all-features
-    cargo nextest run -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget
-    cargo nextest run --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget
-    cargo test -p jlreq-conformance --test transport --all-features
-    cargo test --workspace --doc --all-features
+    cargo run --quiet -p xtask -- test-series test-ci
 
 # Build public documentation with warnings denied.
 doc:
