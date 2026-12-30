@@ -270,9 +270,15 @@ mod tests {
     use crate::write::Scratch;
 
     #[track_caller]
-    fn check_clippy(source: &str, diagnostic: Option<&str>) {
+    fn clippy_fixture(package: &str, source: &str) -> Scratch {
         let caller = std::panic::Location::caller();
         let label = format!("clippy-policy-{}-{}", caller.line(), caller.column());
+        Scratch::new(&label, &[("Cargo.toml", package), ("src/lib.rs", source)])
+            .expect("Clippy fixture")
+    }
+
+    #[track_caller]
+    fn check_clippy(source: &str, diagnostic: Option<&str>) {
         let root = crate::shared::workspace_root().expect("workspace root");
         for (manifest, scope) in [("Cargo.toml", "workspace."), ("fuzz/Cargo.toml", "")] {
             let text = fs::read_to_string(root.join(manifest)).expect("workspace lint table");
@@ -286,8 +292,7 @@ mod tests {
                 "[workspace]\n[package]\nname = \"lint-check\"\nversion = \"0.0.0\"\n\
                  edition = \"2024\"\npublish = false\n[lints.clippy]{table}"
             );
-            let fixture = Scratch::new(&label, &[("Cargo.toml", &package), ("src/lib.rs", source)])
-                .expect("Clippy fixture");
+            let fixture = clippy_fixture(&package, source);
             let result = process::cargo(
                 fixture.path(),
                 &[
@@ -324,17 +329,21 @@ mod tests {
     }
 
     #[test]
-    fn parallel_clippy_fixtures_keep_their_own_diagnostics() {
-        std::thread::scope(|scope| {
-            let checked = scope.spawn(|| {
-                check_clippy("#[must_use] pub const fn first() -> u8 { 1 }", None);
-            });
-            check_clippy(
-                "#[must_use] pub const fn first() -> u8 { unimplemented!() }",
-                Some("`unimplemented` should not be present"),
+    fn overlapping_clippy_fixtures_keep_separate_sources() {
+        let first = clippy_fixture("[workspace]", "fn first() {}");
+        let path = first.path().join("src/lib.rs");
+        {
+            let second = clippy_fixture("[workspace]", "fn second() {}");
+            assert_ne!(first.path(), second.path());
+            assert_eq!(
+                fs::read_to_string(&path).expect("first source"),
+                "fn first() {}"
             );
-            checked.join().expect("the valid source passes Clippy");
-        });
+        }
+        assert_eq!(
+            fs::read_to_string(path).expect("surviving source"),
+            "fn first() {}"
+        );
     }
 
     #[test]
