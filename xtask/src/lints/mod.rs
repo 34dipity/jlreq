@@ -508,6 +508,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_conditional_lint_level_cannot_hide_a_slice() {
+        check_clippy(
+            "#[cfg_attr(test, expect(clippy::indexing_slicing, reason=\"length checked\"))] pub fn tail(bytes: &[u8], n: usize) -> &[u8] { &bytes[n..] }",
+            Some("E0453"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
