@@ -424,6 +424,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_dynamic_index_in_production_is_rejected() {
+        check_clippy(
+            "#[must_use] pub const fn at(data: &[u8], n: usize) -> u8 { data[n] }",
+            Some("indexing may panic"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }

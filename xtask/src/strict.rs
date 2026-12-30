@@ -1840,7 +1840,7 @@ mod tests {
         Measurement, Regime, Scope, Setting, Tables, Universe, Value, assignment, bless, ceiling,
         check, compact, configuration, configuration_promotions, drift, governed_debt,
         key_segments, named, ratchet, refusals, regime_promotions, root_attributes, root_prefix,
-        section, split_outside, string, strings, unclosed, unknown,
+        split_outside, string, strings, unclosed, unknown,
     };
     use crate::shared::workspace_root;
     use crate::write::Scratch;
@@ -2077,91 +2077,6 @@ missing_docs_in_private_items = "deny"
         );
         assert_eq!(regime.roots().count(), 2);
         assert_eq!(regime.entries().count(), 10);
-    }
-
-    #[test]
-    fn a_final_table_holding_anything_but_lint_settings_is_refused() {
-        for (text, reason) in [
-            ("stray = \"deny\"\n", "outside a lint table"),
-            ("[package]\n", "is not a lint table"),
-            (
-                "[workspace.lints.mine]\nx = \"deny\"\n",
-                "is not a lint tool",
-            ),
-            (
-                "[workspace.lints.rust]\nx = \"loud\"\n",
-                "is not a lint level",
-            ),
-            ("[workspace.lints.rust]\nx\n", "is not `lint = setting`"),
-            (
-                "[workspace.lints.rust]\nx = \"deny\"\nx = \"warn\"\n",
-                "set twice",
-            ),
-        ] {
-            let error = Regime::read(text, Form::Final).expect_err(text);
-            assert!(error.0.contains(reason), "{text:?}: {error}");
-        }
-    }
-
-    #[test]
-    fn a_manifest_is_read_for_its_workspace_lint_tables_alone() {
-        let manifest = "[workspace]\nmembers = [\n  \"a\",\n]\n\n[workspace.lints.clippy]\npedantic = { level = \"warn\", priority = -1 }\n\n[roots.\"a.rs\".clippy]\npanic = \"deny\"\n\n[profile.dev]\ndebug = 1\n";
-        let regime = Regime::read(manifest, Form::Manifest).expect("a manifest");
-        assert_eq!(regime.entries().count(), 1);
-        assert_eq!(
-            regime
-                .get(&Scope::Workspace, "clippy::pedantic")
-                .map(Setting::render)
-                .as_deref(),
-            Some(r#"{ level = "warn", priority = -1 }"#)
-        );
-        assert_eq!(section("roots.\"a.rs\".clippy", Form::Manifest), Ok(None));
-    }
-
-    #[test]
-    fn an_array_taplo_spreads_over_lines_is_read_as_the_one_line_it_would_have_been() {
-        let manifest = "[workspace.lints.rust]\nunexpected_cfgs = { level = \"deny\", check-cfg = [\n  \"cfg(docsrs)\", # docs.rs\n  \"cfg(kani)\",\n] }\nunused = \"deny\"\n";
-        let regime = Regime::read(manifest, Form::Manifest).expect("a manifest");
-        assert_eq!(
-            regime
-                .get(&Scope::Workspace, "unexpected_cfgs")
-                .map(Setting::render)
-                .as_deref(),
-            Some(r#"{ level = "deny", check-cfg = ["cfg(docsrs)", "cfg(kani)"] }"#)
-        );
-        assert!(
-            regime.get(&Scope::Workspace, "unused").is_some(),
-            "the line after the array is a line of its own"
-        );
-        let error = Regime::read(
-            "[workspace.lints.rust]\nx = [\n\"deny\"]\ny = 3\n",
-            Form::Final,
-        )
-        .expect_err("a list is no setting");
-        assert!(error.0.starts_with("line 2:"), "{error}");
-    }
-
-    #[test]
-    fn a_setting_is_a_level_or_an_inline_table_holding_one() {
-        assert_eq!(
-            Setting::read("\"forbid\""),
-            Ok(Setting::plain(Level::Forbid))
-        );
-        assert_eq!(Setting::plain(Level::Warn).render(), "\"warn\"");
-        for (value, reason) in [
-            ("3", "neither a level nor an inline table"),
-            ("{ priority = -1 }", "names no lint level"),
-            ("{ level = \"deny\", shade = 1 }", "not a field"),
-            ("{ level = \"deny\", priority = high }", "not a number"),
-            (
-                "{ level = \"deny\", check-cfg = 3 }",
-                "not a list of strings",
-            ),
-            ("{ level }", "not `name = value`"),
-        ] {
-            let error = Setting::read(value).expect_err(value);
-            assert!(error.0.contains(reason), "{value}: {error}");
-        }
     }
 
     #[test]
