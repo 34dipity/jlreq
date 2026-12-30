@@ -12,10 +12,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use jlreq::{
-    DocumentBuilder, FontLibrary, LayoutEngine, LayoutOptions, ParagraphStyle, SpanStyle,
-    TabAlignment, TabStop, Widow, WritingMode, replay,
-};
+use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, TabAlignment, Widow, WritingMode, replay};
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
     Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, InputError,
@@ -266,35 +263,21 @@ fn composition(data: &[u8]) -> Result<Record, BehaviorError> {
 
 /// The options a high-level seed's first eight bytes select, or the refusal they meet.
 fn high_level_options(controls: &[u8], text: &str) -> Result<LayoutOptions, jlreq::LayoutError> {
-    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
     let options = layout_input::options(controls, text.len())?;
-    let options = match options
-        .with_widow(if byte(6) & 1 == 0 {
-            Widow::Allow
-        } else {
-            Widow::MinimumClusters(u16::from(byte(6)))
-        })
-        .with_first_line_indent(f32::from(byte(7) % 32))
-    {
+    let options = match layout_input::indent(controls, options) {
         Ok(options) => options,
         Err(_) => layout_options(64.0, 8.0)?,
     };
-    Ok(
-        match TabStop::try_new(
-            f32::from(byte(5)).mul_add(4.0, 1.0),
-            TabAlignment::Character('.'),
-        ) {
-            Ok(stop) => options.with_tab_stops([stop]),
-            Err(_) => options,
-        },
-    )
+    Ok(match layout_input::stop(controls) {
+        Ok(stop) => options.with_tab_stops([stop]),
+        Err(_) => options,
+    })
 }
 
 /// `fuzz_targets/high_level_layout.rs`: the text laid out with the valid face, the typed document the harness builds from it laid out and written as a bundle, and the seed itself offered as a font.
 fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
     let mut record = Record::new();
     let (controls, text) = layout_input::split(data);
-    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
     let options = match high_level_options(controls, &text) {
         Ok(options) => options,
         Err(error) => {
@@ -313,32 +296,7 @@ fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
             &engine.layout(&text, &valid_fonts, options.clone()),
         )?;
 
-        let mut builder = DocumentBuilder::new(text.as_str());
-        let half = text.len() / 2;
-        for accepted in [
-            builder
-                .span(0..half.max(1), SpanStyle::plain().with_family("Fuzz"))
-                .is_ok(),
-            builder
-                .paragraph_style(
-                    0..text.len().max(1),
-                    ParagraphStyle::new().with_alignment(Alignment::Center),
-                )
-                .is_ok(),
-            builder
-                .furiwake(
-                    0..half.max(1),
-                    u16::from(byte(0) % 3)
-                        .checked_add(2)
-                        .ok_or("invalid split count")?,
-                    0.5,
-                )
-                .is_ok(),
-            builder.discretionary_break(usize::from(byte(4))).is_ok(),
-        ] {
-            record.flag(accepted);
-        }
-        match builder.build() {
+        match layout_input::document(&text, controls, |setup| record.flag(setup.is_ok())) {
             Ok(document) => {
                 facade::outcome(
                     &mut record,
