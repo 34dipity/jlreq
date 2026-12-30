@@ -35,7 +35,7 @@ pub(crate) fn limits(data: &[u8]) -> CompositionLimits {
     }
 }
 
-pub(crate) fn character_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+fn character_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
     let mut characters = text.char_indices();
     std::iter::from_fn(move || {
         let (start, _) = characters.next()?;
@@ -74,7 +74,6 @@ pub(crate) fn structure(data: &[u8], base_end: usize) -> Result<Option<Construct
     }))
 }
 
-#[cfg(test)]
 const fn composition_advance(selector: u8) -> i32 {
     match selector % 5 {
         0 => 0,
@@ -85,7 +84,6 @@ const fn composition_advance(selector: u8) -> i32 {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn shaped(data: &[u8]) -> Result<(ShapedText, usize), InputError> {
     let repeated = (0..=byte(data, 1) % 64).len();
     let source = match byte(data, 0) % 4 {

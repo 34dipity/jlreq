@@ -377,6 +377,13 @@ fn composition_seeds_share_the_construct_style_and_limits() {
 }
 
 #[test]
+fn composition_seeds_share_the_cluster_boundaries_and_advances() {
+    let missing = missing_decoder_calls("composition", "composition_input", &["shaped"])
+        .expect("the harness and lock source");
+    assert_eq!(missing, [""; 0]);
+}
+
+#[test]
 fn the_font_harness_shapes_the_fonts_of_a_native_test() {
     let harness = read("fuzz/fuzz_targets/font_name_table.rs").expect("the harness");
     let harness = xtask::syntax::parse_file(&harness).expect("a Rust file");

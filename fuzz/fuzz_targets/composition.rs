@@ -19,62 +19,19 @@ use std::hint::black_box;
 
 use composition_input::byte;
 use jlreq_core::{
-    Alignment, Break, Cluster, Composer, Frame, Paragraph, ShapedText, Size, Style, TabAlignment,
+    Alignment, Break, Cluster, Composer, Frame, Paragraph, ShapedText, Style, TabAlignment,
     TabStop, Widow, WritingMode,
 };
 use support::{assert_ok, byte_text};
 
-fn shaped_sample(data: &[u8]) -> Option<(ShapedText, usize)> {
+fn sample_paragraph(data: &[u8]) -> Option<Paragraph> {
     if data.is_empty() {
         return None;
     }
-
-    let repeated = (0..=byte(data, 1) % 64).len();
-    let source = match byte(data, 0) % 4 {
-        0 => "日本Latin、組版。".repeat(repeated),
-        1 => "12\t34".to_owned(),
-        2 => byte_text(data),
-        _ => "零幅病的入力".repeat(repeated),
-    };
-    if source.is_empty() {
-        return None;
-    }
-
-    let advance = match byte(data, 2) % 5 {
-        0 => 0,
-        1 => 1,
-        2 => 500,
-        3 => 1_000,
-        _ => i32::MAX,
-    };
-    let clusters = composition_input::character_ranges(&source)
-        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
-        .collect::<Vec<_>>();
-    let first = clusters.first()?;
-    let base_end = first.range().end;
-    let size = assert_ok(
-        Size::square(match byte(data, 3) % 3 {
-            0 => 1,
-            1 => 1_000,
-            _ => i32::MAX,
-        }),
-        "a positive em is a size",
+    let (text, base_end) = assert_ok(
+        composition_input::shaped(data),
+        "a positive em and one cluster per character form a shaped text",
     )?;
-    let frame = if byte(data, 4) & 1 == 0 {
-        Frame::FullEm
-    } else {
-        Frame::Proportional
-    };
-    let text = assert_ok(
-        ShapedText::new(source, size, frame, clusters),
-        "one cluster per character is a shaped text, whatever its advance",
-    )?;
-
-    Some((text, base_end))
-}
-
-fn sample_paragraph(data: &[u8]) -> Option<Paragraph> {
-    let (text, base_end) = shaped_sample(data)?;
     let source = text.source();
     let use_structure = byte(data, 5) & 1 != 0;
     let breaks = if use_structure {
