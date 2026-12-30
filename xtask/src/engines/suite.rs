@@ -44,7 +44,9 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
         if line.trim().is_empty() {
             continue;
         }
-        let number = index.saturating_add(1);
+        let number = index
+            .checked_add(1)
+            .ok_or_else(|| input("line number overflow"))?;
         let record = Json::parse(line)
             .map_err(|error| input(&format!("invalid suite entry at line {number}: {error:?}")))?;
         let id = record
@@ -53,7 +55,9 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
             .filter(|id| !id.trim().is_empty())
             .ok_or_else(|| input(&format!("missing suite ID at line {number}")))?;
         if !seen.insert(id.to_owned()) {
-            return Err(input(&format!("duplicate suite case {id}")));
+            return Err(input(&format!(
+                "duplicate suite case {id} at line {number}"
+            )));
         }
         if wanted.remove(id) {
             selected.push_str(line);
@@ -201,6 +205,14 @@ mod tests {
             let error = select(&["first".into()], &suite).expect_err("missing text ID");
             assert_eq!(error.to_string(), "missing suite ID at line 2");
         }
+    }
+
+    #[test]
+    fn report_the_second_occurrence_of_a_repeated_identifier() {
+        let record = r#"{"id":"first"}"#;
+        let suite = format!("{record}\n\n{record}");
+        let error = select(&["first".into()], &suite).expect_err("duplicate");
+        assert_eq!(error.to_string(), "duplicate suite case first at line 3");
     }
 
     #[test]
