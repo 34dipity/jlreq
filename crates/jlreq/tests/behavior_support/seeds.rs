@@ -19,11 +19,10 @@ use jlreq::{
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
     Alignment, Break, Cluster, Composer, CompositionLimits, Construct, FlowLine, Frame, InputError,
-    Paragraph, RegionPlan, Ruby, RubyKind, RubyRun, ShapedText, Size, Style,
-    TabStop as CoreTabStop,
+    Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabStop as CoreTabStop,
 };
 
-use super::replay_input;
+use super::{flow_input, replay_input};
 use crate::bytes::byte_text;
 use crate::facade;
 use crate::lock::{self, Record};
@@ -398,41 +397,10 @@ fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
     Ok(record)
 }
 
-fn line_depth(value: u8) -> Result<jlreq_core::BlockExtent, BehaviorError> {
-    i32::from(value)
-        .checked_mul(16)
-        .and_then(|v| v.checked_add(1))
-        .map(jlreq_core::BlockExtent::from_units)
-        .ok_or_else(|| BehaviorError::from("flow depth overflow"))
-}
-
 /// `fuzz_targets/region_flow.rs`: a run of lines flowed through the plan the seed describes.
 fn region_flow(data: &[u8]) -> Result<Record, BehaviorError> {
     let mut record = Record::new();
-    let byte = |index: usize| data.get(index).copied().unwrap_or_default();
-    let plan = RegionPlan::builder(line_depth(byte(0))?)
-        .line_gap(jlreq_core::BlockExtent::from_units(i32::from(byte(1) % 32)))
-        .orphan(u16::from(byte(2) % 5))
-        .widow(u16::from(byte(3) % 5))
-        .extents(
-            data.get(4..)
-                .and_then(|slice| slice.get(..usize::from(byte(4) % 4)))
-                .unwrap_or_default()
-                .iter()
-                .copied()
-                .map(line_depth)
-                .collect::<Result<Vec<_>, _>>()?,
-        );
-    let plan = if byte(5) & 1 == 0 {
-        plan
-    } else {
-        plan.count(
-            usize::from(byte(6))
-                .checked_add(1)
-                .ok_or("flow count overflow")?,
-        )
-    };
-    let plan = match plan.build() {
+    let plan = match flow_input::plan(data).ok_or("flow depth overflow")? {
         Ok(plan) => plan,
         Err(error) => {
             input_error(&mut record, &error);

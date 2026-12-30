@@ -6,6 +6,7 @@ use bytes::byte_text;
 
 pub(crate) mod bytes;
 pub(crate) mod facade;
+pub(crate) mod flow_input;
 pub(crate) mod lock;
 pub(crate) mod replay_input;
 pub(crate) mod scenarios;
