@@ -557,7 +557,8 @@ mod tests {
     #[test]
     fn checking_a_crate_needs_no_exception_files() {
         let scratch = sources("lints-sources", &[]);
-        for mode in [Request::Check, Request::List] {
+        for arguments in [words(&[]), words(&["--list"])] {
+            let mode = Request::read(&arguments).expect("a source check");
             let result = execute(scratch.path(), mode);
             assert!(result.is_ok());
             let messages = result.expect("the sources are readable");
