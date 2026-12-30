@@ -52,12 +52,6 @@ pub(crate) const GATE: Gate = Gate {
 /// Where the debt is counted, file by file.
 const LEDGER: &str = "docs/comment-debt.toml";
 
-/// Where the ledger's total is held.
-const CEILING: &str = "xtask/ceilings/comment-debt.txt";
-
-/// The directories whose files carry no comment debt, and never have a row.
-const DEBT_FREE: [&str; 2] = ["engines/haskell/", "proofs/"];
-
 /// The file names this gate reads, as git pathspecs.
 const PATHSPECS: [&str; 7] = ["*.rs", "*.ml", "*.mli", "*.rkt", "*.hs", "*.lean", "*.sh"];
 
@@ -388,28 +382,10 @@ fn census(root: &Path) -> io::Result<Census> {
     Ok(census)
 }
 
-/// The directory of `DEBT_FREE` that `path` is under, if any.
-fn debt_free(path: &str) -> Option<&'static str> {
-    DEBT_FREE
-        .iter()
-        .copied()
-        .find(|directory| path.starts_with(directory))
-}
-
 /// Report the reasons to reject a request for comment exceptions.
-fn bless(
-    measured: &BTreeMap<String, usize>,
-    recorded: &BTreeMap<String, usize>,
-    ceiling: Option<usize>,
-) -> Vec<String> {
+fn bless(measured: &BTreeMap<String, usize>, recorded: &BTreeMap<String, usize>) -> Vec<String> {
     let mut refusals = Vec::new();
     for (path, count) in measured {
-        if let Some(directory) = debt_free(path) {
-            refusals.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, under {directory}, which carries no comment debt at all, so --bless writes no row for it"
-            ));
-            continue;
-        }
         match recorded.get(path) {
             Some(budget) if count <= budget => {},
             Some(budget) => refusals.push(format!(
@@ -419,16 +395,6 @@ fn bless(
                 "{path}: {count} line(s) hold a comment the policy refuses, and {LEDGER} has no row for it; --bless writes no new row, so delete the comments"
             )),
         }
-    }
-    let total: usize = measured.values().sum();
-    match ceiling {
-        Some(ceiling) if total <= ceiling => {},
-        Some(ceiling) => refusals.push(format!(
-            "the tree holds {total} line(s) of refused comments, above the ceiling of {ceiling} in {CEILING}; --bless only lowers it, so delete the comments that raised it"
-        )),
-        None => refusals.push(format!(
-            "{CEILING} holds no ceiling, and --bless lowers one rather than setting it"
-        )),
     }
     refusals.push(String::from("comments: removed `--bless`"));
     refusals
@@ -473,20 +439,7 @@ fn read_ledger(text: &str) -> (BTreeMap<String, usize>, Vec<String>) {
     (rows, problems)
 }
 
-/// Read the ceiling: the one line of the file that is not blank and not a comment, which is a count.
-fn read_ceiling(text: &str) -> Option<usize> {
-    let mut values = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'));
-    let value = match values.next()?.parse() {
-        Ok(value) => value,
-        Err(_) => return None,
-    };
-    values.next().is_none().then_some(value)
-}
-
-/// Run the gate: read the tree, then check it against the ledger or, with `--bless`, write the ledger.
+/// Scan comments in every supported source language.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let bless_asked = match arguments {
         [] => false,
@@ -500,12 +453,6 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     };
     let root = shared::workspace_root()?;
     let census = census(&root)?;
-    let ceiling_path = root.join(CEILING);
-    let ceiling = if fs::metadata(&ceiling_path).is_ok_and(|metadata| metadata.is_file()) {
-        read_ceiling(&fs::read_to_string(&ceiling_path)?)
-    } else {
-        None
-    };
     let ledger_path = root.join(LEDGER);
     let (recorded, problems) =
         if fs::metadata(&ledger_path).is_ok_and(|metadata| metadata.is_file()) {
@@ -514,11 +461,10 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             (BTreeMap::new(), Vec::new())
         };
     println!(
-        "{NAME}: {total} line(s) of refused comments in {files} source file(s): {languages}; the ceiling is {ceiling}",
+        "{NAME}: {total} line(s) of refused comments in {files} source file(s): {languages}",
         total = census.total(),
         files = census.debt.len(),
         languages = census.summary(),
-        ceiling = ceiling.map_or_else(|| String::from("missing"), |ceiling| ceiling.to_string()),
     );
     if bless_asked {
         if !problems.is_empty() {
@@ -528,26 +474,11 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             ));
             return Ok(refusals);
         }
-        return blessed(&root, &census, &recorded, ceiling);
-    }
-    Ok(census.violations())
-}
-
-/// Explain why the gate cannot write exceptions.
-fn blessed(
-    _root: &Path,
-    census: &Census,
-    recorded: &BTreeMap<String, usize>,
-    ceiling: Option<usize>,
-) -> io::Result<Vec<String>> {
-    if !census.unreadable.is_empty() {
-        let mut refusals: Vec<String> = census.unreadable.values().cloned().collect();
-        refusals.push(String::from(
-            "--bless writes nothing while a source cannot be read",
-        ));
+        let mut refusals = census.violations();
+        refusals.extend(bless(&census.debt, &recorded));
         return Ok(refusals);
     }
-    Ok(bless(&census.debt, recorded, ceiling))
+    Ok(census.violations())
 }
 
 #[cfg(test)]
