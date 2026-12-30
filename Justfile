@@ -284,7 +284,7 @@ smt:
 
 # Require the actual solver to prove production and reject a source mutation that removes the squared shortfall.
 smt-selftest:
-    cargo nextest run --locked -p xtask --lib --no-tests=fail --ignore-default-filter -- --ignored --exact smt::tests::the_solver_proves_production_and_rejects_a_changed_multiplication
+    cargo run --quiet -p xtask -- test-series smt-selftest
 
 # Shrink each fuzz corpus to the smallest set of inputs that reaches the same coverage.
 #
@@ -457,7 +457,7 @@ kani-container image harness:
 
 # Prove and audit the conformance transport's production bounds and completion decisions.
 kani-runner:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture" } }}
+    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo run --quiet -p xtask -- test-series kani-runner" } }}
 
 # Kani's first run unpacks its bundle into `kani_bundle` and installs through rustup the nightly toolchain the bundle names in its `rust-toolchain-version`; `cargo kani setup` does both ahead of that run, and a developer needs neither.
 # Release acceptance restores the bundle and reinstalls the toolchain named inside it.

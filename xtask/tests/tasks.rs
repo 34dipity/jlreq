@@ -687,6 +687,33 @@ fn each_layout_sequence_keeps_the_selected_cargo_targets() {
     }
 }
 
+#[test]
+fn proof_checks_keep_the_exact_ignored_tests_and_the_windows_skip() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    let smt = list.get("smt-selftest").expect("SMT tests");
+    let kani = list.get("kani-runner").expect("Kani tests");
+    assert!(!source.contains("--exact"));
+    assert_eq!(
+        commands(smt).expect("SMT sequence"),
+        [
+            "cargo nextest run --locked -p xtask --lib --no-tests=fail --ignore-default-filter -- --ignored --exact smt::tests::the_solver_proves_production_and_rejects_a_changed_multiplication"
+        ]
+    );
+    assert_eq!(
+        kani.body,
+        [
+            r#"{{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo run --quiet -p xtask -- test-series kani-runner" } }}"#
+        ]
+    );
+    assert_eq!(
+        xtask::test_commands("kani-runner").expect("Kani sequence"),
+        [
+            "test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture"
+        ]
+    );
+}
+
 const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     (
         "conform-ruby",

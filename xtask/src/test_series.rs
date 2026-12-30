@@ -25,6 +25,16 @@ pub fn test_commands(name: &str) -> io::Result<Vec<&'static str>> {
         return Ok(steps.to_vec());
     }
     let workspace = match name {
+        "kani-runner" => {
+            return Ok(vec![
+                "test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture",
+            ]);
+        },
+        "smt-selftest" => {
+            return Ok(vec![
+                "nextest run --locked -p xtask --lib --no-tests=fail --ignore-default-filter -- --ignored --exact smt::tests::the_solver_proves_production_and_rejects_a_changed_multiplication",
+            ]);
+        },
         "test" => "nextest run --workspace --all-features",
         "test-ci" => "nextest run --profile ci --workspace --all-features",
         _ => {
@@ -118,6 +128,20 @@ fn protocol(name: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+fn require_kani_test(root: &std::path::Path, args: &[&OsStr]) -> io::Result<()> {
+    let mut listing = args.to_vec();
+    listing.push(OsStr::new("--list"));
+    let tests = process::cargo(root, &listing, &[])?;
+    let expected = "kani::tests::conformance_proofs_run_through_the_required_gate: test";
+    if tests.succeeded() && tests.stdout_text()?.lines().any(|line| line == expected) {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "missing {expected}\n{}",
+        tests.stderr_text()?
+    )))
+}
+
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let [name] = arguments else {
         return Err(io::Error::new(
@@ -131,6 +155,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             .split_ascii_whitespace()
             .map(OsStr::new)
             .collect::<Vec<_>>();
+        if name == "kani-runner" {
+            require_kani_test(&root, &args)?;
+        }
         if process::cargo_shown_without(&root, &args, &[])? != Some(0) {
             return Err(io::Error::other(format!("cargo {command} failed")));
         }
