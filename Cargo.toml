@@ -25,9 +25,6 @@ repository = "https://github.com/34dipity/jlreq"
 # Inter-crate dependencies are declared as each crate's code starts needing them, so `cargo shear` stays meaningful.
 # The intended graph is in ARCHITECTURE.md.
 
-# The regime these tables are moving to is xtask/strict/lints.toml, which `cargo run -p xtask -- strict-clippy` lints the workspace under without enforcing it.
-# A setting is written here once nothing it governs is counted in docs/strictness/clippy.toml, and the gate fails until it is.
-# So a setting here that differs from that table, or one that table leaves out, is one whose lints still find something.
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
@@ -45,7 +42,7 @@ arithmetic_side_effects = "deny"
 map_err_ignore = "deny"
 disallowed_methods = "deny"
 string_slice = "deny"
-indexing_slicing = "deny"
+indexing_slicing = "forbid"
 shadow_unrelated = "deny"
 assertions_on_result_states = "deny"
 as_conversions = "deny"
