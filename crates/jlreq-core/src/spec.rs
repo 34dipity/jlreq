@@ -517,6 +517,7 @@ pub(crate) fn is_katakana(character: char) -> bool {
 /// assert!(is_unified_ideograph('漢'));
 /// assert!(!is_unified_ideograph('々'));
 /// ```
+#[must_use]
 pub fn is_ideograph(character: char) -> bool {
     let code_point = u32::from(character);
     IDEOGRAPH_RANGES

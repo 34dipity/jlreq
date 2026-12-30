@@ -187,6 +187,36 @@ mod tests {
     use super::compare;
 
     #[test]
+    fn the_core_exports_a_must_use_predicate_and_keeps_the_range_table_private() {
+        let root = syn::parse_file(include_str!("../../../crates/jlreq-core/src/lib.rs"))
+            .expect("the core crate root");
+        let names: BTreeSet<_> = root
+            .items
+            .iter()
+            .filter_map(super::declared)
+            .filter(|(_, visibility, _)| super::public(visibility))
+            .flat_map(|(_, _, names)| names)
+            .collect();
+        assert!(names.contains("is_unified_ideograph"));
+        assert!(!names.contains("generated"));
+        assert!(!names.contains("spec"));
+
+        let spec = syn::parse_file(include_str!("../../../crates/jlreq-core/src/spec.rs"))
+            .expect("the scalar lookup");
+        let (attributes, _, _) = spec
+            .items
+            .iter()
+            .filter_map(super::named)
+            .find(|(_, visibility, name)| super::public(visibility) && *name == "is_ideograph")
+            .expect("the public predicate");
+        assert!(
+            attributes
+                .iter()
+                .any(|attr| attr.path().is_ident("must_use"))
+        );
+    }
+
+    #[test]
     fn a_module_exports_exactly_the_names_of_its_entry() {
         let items = ["Style", "compose", "trace"].map(str::to_owned).into();
         let compare = |source: &str| {
