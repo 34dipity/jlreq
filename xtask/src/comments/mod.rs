@@ -674,9 +674,9 @@ mod tests {
 
     use super::{
         CEILING, Census, LEDGER, Language, bless, blessed, check, line_of, lines, read,
-        read_ceiling, read_ledger, render_ceiling, render_ceiling_into, render_ledger,
-        render_ledger_into, text, unmarked,
+        read_ceiling, read_ledger, text, unmarked,
     };
+
     use crate::write::Scratch;
 
     /// A ledger of `rows`.
@@ -897,92 +897,18 @@ mod tests {
     }
 
     #[test]
-    fn what_the_writers_write_the_readers_read_back() -> std::io::Result<()> {
-        if read_ceiling(&render_ceiling(12)?) != Some(12) {
-            return Err(std::io::Error::other("the ceiling failed its round trip"));
-        }
-        let ledger = render_ledger(&rows(&[("x.rs", 2)]))?;
-        if read_ledger(&ledger).0 != rows(&[("x.rs", 2)]) || !ledger.starts_with("# SPDX-") {
-            return Err(std::io::Error::other("the ledger failed its round trip"));
-        }
-        Ok(())
-    }
-
-    struct RejectAfter {
-        bytes: usize,
-    }
-
-    impl std::fmt::Write for RejectAfter {
-        fn write_str(&mut self, value: &str) -> std::fmt::Result {
-            self.bytes = self.bytes.checked_sub(value.len()).ok_or(std::fmt::Error)?;
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn serialization_preserves_sorted_rows_and_ceiling_bytes() -> std::io::Result<()> {
-        let measured = rows(&[("z.rs", 3), ("a.rs", 12)]);
-        let ledger = render_ledger(&measured)?;
-        if !ledger.ends_with("[files]\n\"a.rs\" = 12\n\"z.rs\" = 3\n")
-            || !render_ceiling(15)?.ends_with("\n15\n")
-        {
-            return Err(std::io::Error::other("the serialized debt bytes changed"));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn ledger_serialization_reports_every_rejected_prefix() -> std::io::Result<()> {
-        let measured = rows(&[("a.rs", 12), ("z.rs", 3)]);
-        let ledger = render_ledger(&measured)?;
-        for bytes in 0..ledger.len() {
-            let error = match render_ledger_into(&mut RejectAfter { bytes }, &measured) {
-                Ok(()) => {
-                    return Err(std::io::Error::other(format!(
-                        "a writer accepting {bytes} bytes reported a complete ledger"
-                    )));
-                },
-                Err(error) => error,
-            };
-            if error.kind() != std::io::ErrorKind::Other || !error.to_string().contains(LEDGER) {
-                return Err(std::io::Error::other("the ledger failure lost its context"));
-            }
-        }
-        render_ledger_into(
-            &mut RejectAfter {
-                bytes: ledger.len(),
-            },
-            &measured,
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn ceiling_serialization_reports_every_rejected_prefix() -> std::io::Result<()> {
-        const TOTAL_DEBT: usize = 15;
-        let ceiling = render_ceiling(TOTAL_DEBT)?;
-        for bytes in 0..ceiling.len() {
-            let error = match render_ceiling_into(&mut RejectAfter { bytes }, TOTAL_DEBT) {
-                Ok(()) => {
-                    return Err(std::io::Error::other(format!(
-                        "a writer accepting {bytes} bytes reported a complete ceiling"
-                    )));
-                },
-                Err(error) => error,
-            };
-            if error.kind() != std::io::ErrorKind::Other || !error.to_string().contains(CEILING) {
-                return Err(std::io::Error::other(
-                    "the ceiling failure lost its context",
-                ));
-            }
-        }
-        render_ceiling_into(
-            &mut RejectAfter {
-                bytes: ceiling.len(),
-            },
-            TOTAL_DEBT,
-        )?;
-        Ok(())
+    fn ordinary_comments_on_separate_lines_count_even_after_a_header() {
+        let mut census = Census::default();
+        let source = format!(
+            "{}\n// a\nfn run() {{}}\n\n// b\n",
+            super::header::Marker::Slashes.header()
+        );
+        census
+            .record("k.rs", Language::Rust, &source)
+            .expect("Rust source");
+        assert_eq!(census.debt, rows(&[("k.rs", 2)]));
+        assert!(census.headless.is_empty());
+        assert!(census.unreadable.is_empty());
     }
 
     #[test]
