@@ -44,13 +44,14 @@ fn select(lists: &[String], suite: &str) -> io::Result<String> {
         if line.trim().is_empty() {
             continue;
         }
-        let number = index + 1;
+        let number = index.saturating_add(1);
         let record = Json::parse(line)
             .map_err(|error| input(&format!("invalid suite entry at line {number}: {error:?}")))?;
         let id = record
             .get("id")
             .and_then(Json::as_text)
-            .ok_or_else(|| input("missing suite ID"))?;
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| input(&format!("missing suite ID at line {number}")))?;
         if !seen.insert(id.to_owned()) {
             return Err(input(&format!("duplicate suite case {id}")));
         }
@@ -187,6 +188,19 @@ mod tests {
                 .to_string()
                 .starts_with("invalid suite entry at line 3:")
         );
+    }
+
+    #[test]
+    fn report_which_record_is_missing_a_text_identifier() {
+        for invalid in [
+            r#"{"id":23}"#,
+            r#"{"id":""}"#,
+            r#"{"nested":{"id":"first"}}"#,
+        ] {
+            let suite = format!("{{\"id\":\"first\"}}\n{invalid}");
+            let error = select(&["first".into()], &suite).expect_err("missing text ID");
+            assert_eq!(error.to_string(), "missing suite ID at line 2");
+        }
     }
 
     #[test]
