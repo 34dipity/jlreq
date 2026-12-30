@@ -544,6 +544,24 @@ mod tests {
         assert_eq!(hits, [(1, Kind::AllowAttribute), (2, Kind::GlobImport)]);
     }
 
+    #[test]
+    fn distinct_imports_on_the_same_line_keep_both_messages() {
+        let scan = scan_source(
+            Path::new("."),
+            "k/src/lib.rs",
+            "use std::fs::*; use std::io::*;",
+        )
+        .expect("scan");
+        let messages: Vec<_> = scan.findings.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            messages,
+            [
+                "k/src/lib.rs:1: glob-import: `use std::fs::*`",
+                "k/src/lib.rs:1: glob-import: `use std::io::*`"
+            ]
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }

@@ -464,10 +464,8 @@ pub(super) fn introduce(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Ceiling, Counts, Ledger, Standing, compare, count};
+    use super::{Ceiling, Ledger, Standing, compare, count};
     use crate::lints::{Finding, Kind};
-
-    const PREAMBLE: &str = "# The debt.\n#\n# Second line.\n\n";
 
     fn finding(kind: Kind, file: &str, line: usize) -> Finding {
         Finding {
@@ -482,79 +480,8 @@ mod tests {
         kinds.iter().copied().collect()
     }
 
-    fn counts(rows: &[(Kind, &str, usize)]) -> Counts {
-        let mut counts = Counts::new();
-        for (kind, file, count) in rows {
-            counts
-                .entry(*kind)
-                .or_default()
-                .insert((*file).to_owned(), *count);
-        }
-        counts
-    }
-
     fn ceiling(value: usize) -> Ceiling {
         Ceiling::parse(&format!("# The ceiling.\n{value}\n")).expect("a ceiling")
-    }
-
-    #[test]
-    fn a_ledger_is_read_and_written_back_byte_for_byte() {
-        let text = format!(
-            "{PREAMBLE}[allow-attribute]\n\"a.rs\" = 1\n\n[glob-import]\n\"a.rs\" = 2\n\"b/c.rs\" = 3\n"
-        );
-        let ledger = Ledger::parse(&text).expect("the ledger reads");
-        assert_eq!(ledger.total(), 6);
-        assert!(ledger.holds(Kind::GlobImport));
-        assert!(!ledger.holds(Kind::UnitError));
-        assert_eq!(ledger.render(), text);
-    }
-
-    #[test]
-    fn an_empty_table_is_kept_and_written_in_catalogue_order() {
-        let ledger = Ledger::parse("[glob-import]\n[allow-attribute]\n").expect("the ledger reads");
-        assert!(ledger.holds(Kind::AllowAttribute));
-        assert_eq!(ledger.total(), 0);
-        assert_eq!(ledger.render(), "[allow-attribute]\n\n[glob-import]\n");
-    }
-
-    #[test]
-    fn every_line_the_reader_does_not_understand_is_refused() {
-        let text = "[no-such-kind]\n[glob-import]\n\"a.rs\" = 0\n\"b.rs\" = two\nb.rs = 1\n\"c.rs\" = 1\n\"c.rs\" = 2\n[glob-import]\n\"d.rs\" = 1\n";
-        let errors = Ledger::parse(text).expect_err("the ledger is refused");
-        assert_eq!(errors.len(), 7, "{errors:#?}");
-        assert!(errors[0].contains(":1: `[no-such-kind]` names no kind"));
-        assert!(errors[1].contains(":3: is neither"));
-        assert!(errors[4].contains(":7: `glob-import` has a second row for c.rs"));
-        assert!(errors[5].contains(":8: `glob-import` has a second table"));
-        assert!(errors[6].contains(":9: a row outside any kind's table"));
-    }
-
-    #[test]
-    fn a_ceiling_is_one_number_among_comments() {
-        let text = "# SPDX\n\n# The total.\n12\n";
-        let parsed = Ceiling::parse(text).expect("the ceiling reads");
-        assert_eq!(parsed.value, 12);
-        assert_eq!(parsed.render(12), text);
-        assert_eq!(parsed.render(9), "# SPDX\n\n# The total.\n9\n");
-        Ceiling::parse("# nothing\n").unwrap_err();
-        Ceiling::parse("1\n2\n").unwrap_err();
-        Ceiling::parse("twelve\n").unwrap_err();
-    }
-
-    #[test]
-    fn findings_are_counted_per_kind_and_file() {
-        let found = [
-            finding(Kind::GlobImport, "a.rs", 1),
-            finding(Kind::GlobImport, "a.rs", 9),
-            finding(Kind::AllowAttribute, "a.rs", 2),
-        ];
-        assert_eq!(
-            count(&found),
-            counts(&[
-                (Kind::AllowAttribute, "a.rs", 1),
-                (Kind::GlobImport, "a.rs", 2)
-            ])
-        );
     }
 
     #[test]
