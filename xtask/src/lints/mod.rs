@@ -8,40 +8,32 @@
 //! Each such shape is a kind, declared once in `kinds.rs` with the remedy a person reads when it is found, and listed in `docs/design/strictness.md`.
 //! Each kind belongs to one family of rules, one file under `rules/`, which reads the syntax tree `syn` builds and reports every place the shape occurs.
 //!
-//! The gate reads every Rust file of the repository, as `universe.rs` defines them, and holds what the families find to `docs/strictness/lints.toml`.
-//! The ledger records the debt the tree carried when a kind became enforced, per file, and the gate refuses a file that gains a finding the ledger does not hold.
-//! `ledger.rs` says how the ledger and its ceiling are written, and `catalogue.rs` holds the catalogue document and the fixtures under `xtask/tests/lints/` to the code.
-//!
-//! `cargo run -p xtask -- lints` checks; `--list` also prints every finding, the recorded debt included; `--bless` lowers and removes rows and refuses to raise or add one; and `--introduce <kind>` records the debt of a kind that has just become enforced.
+//! The gate reports every violation in the Rust sources that `universe.rs` finds.
+//! The catalogue and fixtures must agree with the rules in `kinds.rs`.
+//! Pass `--list` to print each finding on standard output as well as the diagnostic on standard error.
 
 mod catalogue;
 mod kinds;
-mod ledger;
 mod rules;
 mod universe;
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::Path;
 
 pub use self::catalogue::{document_violations, fixture_path, fixture_violations};
 pub use self::kinds::{Family, Kind, Status};
-use self::ledger::{CEILING, Ceiling, LEDGER, Ledger};
 pub(crate) use self::rules::has_redirect_or_opaque_macro;
 use crate::shared::{self, Gate};
 use crate::syntax;
-use crate::write;
 
 /// The `lints` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
     name: "lints",
     purpose: concat!(
-        "every tracked Rust file is one a Cargo target compiles and parses, no file carries a ",
-        "finding of an enforced strictness kind that docs/strictness/lints.toml does not hold, ",
-        "the ledger totals xtask/ceilings/lints.txt, and docs/design/strictness.md and the ",
-        "fixtures under xtask/tests/lints/ state every kind the way the code does"
+        "check Cargo sources, unfinished code in the core crate, and all enforced rules in ",
+        "docs/design/strictness.md and xtask/tests/lints/"
     ),
     reference: "docs/design/strictness.md",
     run,
@@ -151,7 +143,7 @@ pub fn scan(tree: &Tree<'_>) -> io::Result<Scan> {
             } else if finding.kind.status() == Status::Pending {
                 scan.refusals.push(format!(
                     "{finding}: `{kind}` is pending, and {reporter} reported it; list it in that \
-                     file's `ENFORCED` and introduce it",
+                     file's `ENFORCED`",
                     kind = finding.kind,
                     reporter = family.file()
                 ));
@@ -201,10 +193,6 @@ enum Request {
     Check,
     /// Print each finding before reporting errors.
     List,
-    /// Lower the ledger to what the tree holds today, refusing a row that would rise or appear.
-    Bless,
-    /// Write the table of a kind that has just become enforced.
-    Introduce(Kind),
 }
 
 impl Request {
@@ -214,19 +202,10 @@ impl Request {
         match words.as_slice() {
             [] => Ok(Self::Check),
             ["--list"] => Ok(Self::List),
-            ["--bless"] => Ok(Self::Bless),
-            ["--introduce", label] => {
-                Kind::from_label(label).map(Self::Introduce).ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("lints: `{label}` is not a kind docs/design/strictness.md lists"),
-                    )
-                })
-            },
             _ => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "lints: takes nothing, `--list`, `--bless` or `--introduce <kind>`; got `{}`",
+                    "lints: expected no arguments or `--list`, received `{}`",
                     words.join(" ")
                 ),
             )),
@@ -266,43 +245,6 @@ fn execute(root: &Path, request: Request) -> io::Result<Vec<String>> {
     let mut violations = universe.violations;
     violations.extend(scanned.refusals);
     let enforced = enforced();
-    if let Request::Bless | Request::Introduce(_) = request {
-        let measured = ledger::count(&scanned.findings);
-        let standing = match (
-            Ledger::parse(&fs::read_to_string(root.join(LEDGER))?),
-            Ceiling::parse(&fs::read_to_string(root.join(CEILING))?),
-        ) {
-            (Ok(ledger), Ok(ceiling)) => Some((ledger, ceiling)),
-            (ledger, ceiling) => {
-                if let Err(errors) = ledger {
-                    violations.extend(errors);
-                }
-                if let Err(error) = ceiling {
-                    violations.push(error.to_string());
-                }
-                None
-            },
-        };
-        return match standing {
-            Some((ledger, ceiling)) if violations.is_empty() => write_ledger(
-                root,
-                request,
-                &measured,
-                ledger::Standing {
-                    ledger: &ledger,
-                    ceiling: &ceiling,
-                    enforced: &enforced,
-                },
-            ),
-            _ => {
-                violations.push(String::from(
-                    "lints: nothing was written; a ledger written over a tree the gate could not \
-                     read whole would hold counts nobody measured",
-                ));
-                Ok(violations)
-            },
-        };
-    }
     violations.extend(catalogue::violations(root)?);
     for finding in &scanned.findings {
         violations.push(format!("{finding}. {}", finding.kind.remedy()));
@@ -316,36 +258,6 @@ fn execute(root: &Path, request: Request) -> io::Result<Vec<String>> {
         all = Kind::ALL.len()
     );
     Ok(violations)
-}
-
-/// Write the ledger and the ceiling `--bless` or `--introduce` asked for, or say why they are refused.
-fn write_ledger(
-    root: &Path,
-    request: Request,
-    measured: &ledger::Counts,
-    standing: ledger::Standing<'_>,
-) -> io::Result<Vec<String>> {
-    let ceiling = standing.ceiling;
-    let written = match request {
-        Request::Introduce(kind) => {
-            ledger::introduce(kind, measured, standing).map_err(|refusal| vec![refusal.to_string()])
-        },
-        Request::Check | Request::List | Request::Bless => {
-            ledger::bless(measured, standing.ledger, ceiling, standing.enforced)
-        },
-    };
-    let written = match written {
-        Ok(written) => written,
-        Err(refusals) => return Ok(refusals),
-    };
-    let total = written.total();
-    write::file(&root.join(LEDGER), written.render().as_bytes())?;
-    write::file(&root.join(CEILING), ceiling.render(total).as_bytes())?;
-    println!(
-        "lints: wrote {LEDGER} and {CEILING}: {total} finding(s), where there were {before}",
-        before = ceiling.value
-    );
-    Ok(Vec::new())
 }
 
 #[cfg(test)]
@@ -576,14 +488,8 @@ mod tests {
             Request::read(&words(&["--list"])).expect("read"),
             Request::List
         );
-        assert_eq!(
-            Request::read(&words(&["--bless"])).expect("read"),
-            Request::Bless
-        );
-        assert_eq!(
-            Request::read(&words(&["--introduce", "glob-import"])).expect("read"),
-            Request::Introduce(Kind::GlobImport)
-        );
+        assert!(Request::read(&words(&["--bless"])).is_err());
+        assert!(Request::read(&words(&["--introduce", "glob-import"])).is_err());
         Request::read(&words(&["--introduce", "nothing"])).unwrap_err();
         Request::read(&words(&["--introduce"])).unwrap_err();
         Request::read(&words(&["--bless", "--list"])).unwrap_err();
