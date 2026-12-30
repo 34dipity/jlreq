@@ -281,6 +281,8 @@ fn lines(source: &str, ranges: &[Range<usize>], header: Option<&Range<usize>>) -
 struct Census {
     /// The lines of refused comments in every file that holds any.
     debt: BTreeMap<String, usize>,
+    /// Line numbers of refused comments by source path.
+    refused: BTreeMap<String, Vec<usize>>,
     /// Every file that does not open with its SPDX header, whose header lines count among its refused comments.
     headless: BTreeSet<String>,
     /// For each language, how many of its files were read and how many lines of refused comments they hold.
@@ -290,6 +292,24 @@ struct Census {
 }
 
 impl Census {
+    /// Report every refused line, including comments in a malformed header.
+    fn violations(&self) -> Vec<String> {
+        let mut violations: Vec<_> = self.unreadable.values().cloned().collect();
+        for (path, lines) in &self.refused {
+            let header = if self.headless.contains(path) {
+                " Check the SPDX header against docs/design/comments.md."
+            } else {
+                ""
+            };
+            for line in lines {
+                violations.push(format!(
+                "{path}:{line}: move the comment to documentation or express the rule in code.{header}"
+            ));
+            }
+        }
+        violations
+    }
+
     /// The lines of refused comments in the whole tree.
     fn total(&self) -> usize {
         self.debt.values().sum()
@@ -322,6 +342,7 @@ impl Census {
                     .ok_or_else(|| io::Error::other("too many comment lines"))?;
                 if count > 0 {
                     self.debt.insert(path.to_owned(), count);
+                    self.refused.insert(path.to_owned(), reading.refused);
                 }
             },
         }
@@ -374,56 +395,6 @@ fn debt_free(path: &str) -> Option<&'static str> {
         .iter()
         .copied()
         .find(|directory| path.starts_with(directory))
-}
-
-/// Every way the census breaks the ledger or the ceiling.
-fn check(
-    census: &Census,
-    recorded: &BTreeMap<String, usize>,
-    ceiling: Option<usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (path, count) in &census.debt {
-        if let Some(directory) = debt_free(path) {
-            violations.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, under {directory}, which carries no comment debt at all"
-            ));
-            continue;
-        }
-        let budget = recorded.get(path).copied().unwrap_or(0);
-        if *count > budget {
-            let header = if census.headless.contains(path) {
-                " Its SPDX header isn't the one docs/design/comments.md gives, and its lines count among these until it is."
-            } else {
-                ""
-            };
-            violations.push(format!(
-                "{path}: {count} line(s) hold a comment the policy refuses, and {LEDGER} allows {budget}. Say it in a name, in the documentation of what it is about, in an assertion's message or in docs/decisions/, and delete the comment.{header}"
-            ));
-        }
-    }
-    for path in recorded.keys() {
-        if let Some(directory) = debt_free(path) {
-            violations.push(format!(
-                "{LEDGER}: has a row for {path}, under {directory}, which carries no comment debt at all"
-            ));
-        } else if !census.debt.contains_key(path) && !census.unreadable.contains_key(path) {
-            violations.push(format!(
-                "{LEDGER}: has a row for {path}, which holds no comment the policy refuses or is no longer a source this gate reads, so the row would only let that debt come back; `cargo run -p xtask -- {NAME} --bless` drops it"
-            ));
-        }
-    }
-    let total: usize = recorded.values().sum();
-    match ceiling {
-        Some(ceiling) if ceiling == total => {},
-        Some(ceiling) => violations.push(format!(
-            "{CEILING}: holds {ceiling}, but {LEDGER} totals {total}; the ceiling is the ledger's total, and `cargo run -p xtask -- {NAME} --bless` lowers the two together"
-        )),
-        None => violations.push(format!(
-            "{CEILING}: holds no ceiling, so nothing bounds {LEDGER}; write its total there"
-        )),
-    }
-    violations
 }
 
 /// The ledger and the ceiling `--bless` writes for `measured`, or why it refuses to.
@@ -630,10 +601,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         }
         return blessed(&root, &census, &recorded, ceiling);
     }
-    let mut violations: Vec<String> = census.unreadable.values().cloned().collect();
-    violations.extend(problems);
-    violations.extend(check(&census, &recorded, ceiling));
-    Ok(violations)
+    Ok(census.violations())
 }
 
 /// Write the lowered ledger and ceiling `--bless` asks for, or report why it may not.
@@ -673,6 +641,19 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{Census, Language, line_of, lines, read, text, unmarked};
+
+    #[test]
+    fn each_comment_diagnostic_names_the_path_and_line() {
+        let mut census = Census::default();
+        census
+            .record("k.rs", Language::Rust, "fn f() {} // a\n\n// b\n")
+            .expect("scan");
+        let violations = census.violations();
+        assert_eq!(violations.len(), 2);
+        assert!(violations[0].starts_with("k.rs:1:"), "{violations:#?}");
+        assert!(violations[1].starts_with("k.rs:3:"), "{violations:#?}");
+        assert!(violations[0].contains("SPDX"));
+    }
 
     /// Expected counts by source file.
     fn rows(rows: &[(&str, usize)]) -> BTreeMap<String, usize> {
