@@ -431,7 +431,7 @@ mod tests {
             .map(|finding| (finding.file.as_str(), finding.line))
             .collect();
         assert_eq!(positions, [("k/src/lib.rs", 1), ("k/src/lib.rs", 3)]);
-        assert!(scan.refusals.is_empty());
+        assert_eq!(scan.refusals, Vec::<String>::new());
     }
 
     #[test]
@@ -488,8 +488,8 @@ mod tests {
             Request::read(&words(&["--list"])).expect("read"),
             Request::List
         );
-        assert!(Request::read(&words(&["--bless"])).is_err());
-        assert!(Request::read(&words(&["--introduce", "glob-import"])).is_err());
+        Request::read(&words(&["--bless"])).unwrap_err();
+        Request::read(&words(&["--introduce", "glob-import"])).unwrap_err();
         Request::read(&words(&["--introduce", "nothing"])).unwrap_err();
         Request::read(&words(&["--introduce"])).unwrap_err();
         Request::read(&words(&["--bless", "--list"])).unwrap_err();
