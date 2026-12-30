@@ -15,13 +15,11 @@ use std::sync::Arc;
 use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, TabAlignment, Widow, WritingMode, replay};
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
-    Alignment, Break, Cluster, Composer, CompositionLimits, Frame, InputError, Paragraph,
-    ShapedText, Size, TabStop as CoreTabStop,
+    Alignment, Break, Composer, CompositionLimits, InputError, Paragraph, TabStop as CoreTabStop,
 };
 
 use super::composition_input::byte;
 use super::{composition_input, flow_input, layout_input, replay_input};
-use crate::bytes::byte_text;
 use crate::facade;
 use crate::lock::{self, Record};
 use crate::options_support::layout_options;
@@ -81,33 +79,9 @@ fn input_error(record: &mut Record, error: &InputError) {
 
 /// The paragraph a composition seed builds, or the refusal building it met.
 fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, InputError> {
-    let repeated = (0..=byte(data, 1) % 64).len();
-    let source = match byte(data, 0) % 4 {
-        0 => "日本Latin、組版。".repeat(repeated),
-        1 => "12\t34".to_owned(),
-        2 => byte_text(data),
-        _ => "零幅病的入力".repeat(repeated),
-    };
-    let advance = composition_advance(byte(data, 2));
-    let clusters: Vec<Cluster> = composition_input::character_ranges(&source)
-        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
-        .collect();
-    let base_end = clusters.first().map_or(0, |cluster| cluster.range().end);
-    let text = ShapedText::new(
-        source.clone(),
-        Size::square(match byte(data, 3) % 3 {
-            0 => 1,
-            1 => 1_000,
-            _ => i32::MAX,
-        })?,
-        if byte(data, 4) & 1 == 0 {
-            Frame::FullEm
-        } else {
-            Frame::Proportional
-        },
-        clusters,
-    )?;
-    let breaks = composition_breaks(&source, data);
+    let (text, base_end) = composition_input::shaped(data)?;
+    let source = text.source();
+    let breaks = composition_breaks(source, data);
     let constructs = composition_input::structure(data, base_end)?;
     let tabs = if source.contains('\t') {
         vec![CoreTabStop::new(
@@ -164,16 +138,6 @@ fn composition_breaks(source: &str, data: &[u8]) -> Vec<Break> {
             }
         })
         .collect()
-}
-
-const fn composition_advance(selector: u8) -> i32 {
-    match selector % 5 {
-        0 => 0,
-        1 => 1,
-        2 => 500,
-        3 => 1_000,
-        _ => i32::MAX,
-    }
 }
 
 /// `fuzz_targets/composition.rs`: one paragraph composed under the seed's limits and profile, and its full trace when it is small enough for the harness to take one.

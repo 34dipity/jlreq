@@ -74,6 +74,48 @@ pub(crate) fn structure(data: &[u8], base_end: usize) -> Result<Option<Construct
     }))
 }
 
+#[cfg(test)]
+const fn composition_advance(selector: u8) -> i32 {
+    match selector % 5 {
+        0 => 0,
+        1 => 1,
+        2 => 500,
+        3 => 1_000,
+        _ => i32::MAX,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn shaped(data: &[u8]) -> Result<(ShapedText, usize), InputError> {
+    let repeated = (0..=byte(data, 1) % 64).len();
+    let source = match byte(data, 0) % 4 {
+        0 => "日本Latin、組版。".repeat(repeated),
+        1 => "12\t34".to_owned(),
+        2 => super::byte_text(data),
+        _ => "零幅病的入力".repeat(repeated),
+    };
+    let advance = composition_advance(byte(data, 2));
+    let clusters: Vec<Cluster> = character_ranges(&source)
+        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
+        .collect();
+    let base_end = clusters.first().map_or(0, |cluster| cluster.range().end);
+    let text = ShapedText::new(
+        source,
+        Size::square(match byte(data, 3) % 3 {
+            0 => 1,
+            1 => 1_000,
+            _ => i32::MAX,
+        })?,
+        if byte(data, 4) & 1 == 0 {
+            Frame::FullEm
+        } else {
+            Frame::Proportional
+        },
+        clusters,
+    )?;
+    Ok((text, base_end))
+}
+
 #[test]
 fn the_controls_repeat_from_the_first_byte() {
     let data = [1, 42, 3];
@@ -95,4 +137,14 @@ fn the_selector_places_one_construct_on_the_first_cluster() {
         assert_eq!(chosen.kind(), kind);
         assert_eq!(chosen.range(), 0..3);
     }
+}
+
+#[test]
+fn the_first_cluster_keeps_its_byte_range_and_maximum_advance() {
+    let (text, end) = shaped(&[0, 0, 4, 2, 1]).expect("valid text");
+    assert_eq!(end, "日".len());
+    assert_eq!(text.clusters()[0].advance().units(), i32::MAX);
+    assert_eq!(text.frame(), Frame::Proportional);
+    let (bytes, escaped_end) = shaped(&[2, 255]).expect("invalid UTF-8 is escaped");
+    assert_eq!((bytes.source(), escaped_end), ("\u{10ffff}02ff", 4));
 }

@@ -28,7 +28,7 @@ use std::path::Path;
 mod behavior_support;
 mod options_support;
 
-use behavior_support::{bytes, facade, lock, scenarios, seeds};
+use behavior_support::{facade, lock, scenarios, seeds};
 use lock::Record;
 
 #[derive(Debug)]
