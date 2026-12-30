@@ -17,6 +17,25 @@ use jlreq_core::{
 };
 
 #[test]
+fn unified_ideographs_follow_the_unicode_property_without_folding() {
+    for scalar in ['\u{3400}', '國', '𠀀', '\u{fa0e}', '\u{33479}'] {
+        assert!(jlreq_core::is_unified_ideograph(scalar), "{scalar:?}");
+    }
+    for scalar in [
+        '\u{33ff}',
+        '\u{fa10}',
+        '\u{2f800}',
+        '\u{3347a}',
+        '々',
+        '〻',
+        '\u{e0101}',
+        'A',
+    ] {
+        assert!(!jlreq_core::is_unified_ideograph(scalar), "{scalar:?}");
+    }
+}
+
+#[test]
 fn extents_report_subtraction_overflow_and_clamp_sums() {
     for (units, sums) in [
         (i32::MIN, [i32::MIN, i32::MIN, -2_147_483_647]),
