@@ -114,21 +114,20 @@ mod tests {
     use crate::write::Scratch;
 
     #[test]
-    fn only_executable_files_count_as_installed_tools() -> std::io::Result<()> {
-        let scratch = Scratch::new("tool-search", &[("probe", "data")])?;
+    fn only_executable_files_count_as_installed_tools() {
+        let scratch = Scratch::new("tool-search", &[("probe", "data")]).expect("search directory");
         let path = scratch.path().as_os_str();
-        assert!(!installed(path, "missing")?);
-        assert!(!installed(path, ".")?);
+        assert!(!installed(path, "missing").expect("search result"));
+        assert!(!installed(path, ".").expect("search result"));
         #[cfg(unix)]
-        assert!(!installed(path, "probe")?);
-        let exe = std::env::current_exe()?;
+        assert!(!installed(path, "probe").expect("search result"));
+        let exe = std::env::current_exe().expect("current test binary");
         let search = std::env::join_paths([scratch.path(), exe.parent().expect("test directory")])
             .expect("search path");
         let tool = exe
             .file_name()
             .and_then(|s| s.to_str())
             .expect("test binary");
-        assert!(installed(&search, tool)?);
-        Ok(())
+        assert!(installed(&search, tool).expect("search result"));
     }
 }

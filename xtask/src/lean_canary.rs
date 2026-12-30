@@ -103,9 +103,10 @@ mod tests {
     use super::{rejected, require_module};
 
     #[test]
-    fn reject_missing_empty_and_non_file_modules() -> std::io::Result<()> {
+    fn reject_missing_empty_and_non_file_modules() {
         let files =
-            crate::write::Scratch::new("lean-modules", &[("empty", ""), ("present", "module")])?;
+            crate::write::Scratch::new("lean-modules", &[("empty", ""), ("present", "module")])
+                .expect("proof modules");
         let root = files.path();
         let absent = require_module(&root.join("absent")).expect_err("absent");
         assert_eq!(absent.kind(), std::io::ErrorKind::NotFound);
@@ -113,7 +114,7 @@ mod tests {
             let error = require_module(&path).expect_err("invalid file");
             assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         }
-        require_module(&root.join("present"))
+        require_module(&root.join("present")).expect("nonempty module");
     }
 
     #[test]

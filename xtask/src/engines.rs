@@ -1363,7 +1363,8 @@ mod tests {
         ] {
             let input = source.replace(field, value);
             assert_ne!(input, source);
-            assert!(read(&input).is_err());
+            let errors = read(&input).expect_err("invalid command");
+            assert!(errors.iter().any(|error| error.contains(value)));
         }
     }
 
