@@ -659,6 +659,7 @@ fn each_layout_sequence_keeps_the_selected_cargo_targets() {
     for name in [
         "conform-styles",
         "conform-tables",
+        "conform-ruby",
         "conform-sentences",
         "conform-tabs",
         "conform-orientation",
@@ -687,6 +688,10 @@ fn each_layout_sequence_keeps_the_selected_cargo_targets() {
 }
 
 const REQUIRED_COMMANDS: &[(&str, &str)] = &[
+    (
+        "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --test group_ruby -- --exact no_interior_break_can_split_a_group",
+    ),
     (
         "test-ci",
         "cargo nextest run --profile ci --workspace --all-features",
@@ -939,13 +944,25 @@ fn ocaml_checks_paragraphs_documents_and_refusals_with_the_case_probe() {
 }
 
 #[test]
-fn each_document_limit_stream_gets_an_independent_deadline() {
+fn the_document_sequence_limits_comparisons_to_the_requested_peers() {
     let justfile = read("Justfile").expect("the Justfile is readable");
     let recipes = recipes(&justfile);
     let documents = recipes.get("conform-documents").expect("document checks");
     assert_eq!(
-        documents
-            .body
+        documents.body,
+        [
+            r#"JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo run --quiet -p xtask -- test-series document-peers"#,
+            "cargo run --quiet -p xtask -- test-series document-lock",
+        ]
+    );
+    let expected = REQUIRED_COMMANDS
+        .iter()
+        .filter_map(|(group, command)| (*group == "conform-documents").then_some(*command))
+        .collect::<Vec<_>>();
+    assert_eq!(commands(documents).expect("document commands"), expected);
+    assert_eq!(
+        commands(documents)
+            .expect("document commands")
             .iter()
             .filter(|line| line.contains("--exact document_limits_match_"))
             .count(),
