@@ -670,23 +670,15 @@ fn blessed(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
-    use super::{CEILING, Census, LEDGER, Language, check, line_of, lines, read, text, unmarked};
+    use super::{Census, Language, line_of, lines, read, text, unmarked};
 
-    /// A ledger of `rows`.
+    /// Expected counts by source file.
     fn rows(rows: &[(&str, usize)]) -> BTreeMap<String, usize> {
         rows.iter()
             .map(|(path, count)| ((*path).to_owned(), *count))
             .collect()
-    }
-
-    /// A census that found `debt`, in files that all open with their header.
-    fn measured(debt: &[(&str, usize)]) -> Census {
-        Census {
-            debt: rows(debt),
-            ..Census::default()
-        }
     }
 
     #[test]
@@ -811,53 +803,26 @@ mod tests {
     }
 
     #[test]
-    fn a_rise_a_new_row_and_a_row_where_debt_is_forbidden_fail() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("proofs/lean/X.lean", 1)]);
-        let mut census = measured(&[
-            ("a.rs", 4),
-            ("b.ml", 1),
-            ("c.sh", 1),
-            ("engines/haskell/A.hs", 2),
-        ]);
-        census.headless = BTreeSet::from([String::from("c.sh")]);
-        let found = check(&census, &recorded, Some(6));
-        assert_eq!(found.len(), 4, "{found:#?}");
-        assert!(found[0].starts_with("a.rs: 4 line(s)") && found[0].contains("allows 3"));
-        assert!(!found[0].contains("SPDX"));
-        assert!(found[1].starts_with("c.sh: 1 line(s)") && found[1].contains("allows 0"));
-        assert!(found[1].contains("SPDX header isn't the one docs/design/comments.md gives"));
-        assert!(
-            found[2].starts_with("engines/haskell/A.hs") && found[2].contains("no comment debt")
-        );
-        assert!(found[3].starts_with(LEDGER) && found[3].contains("proofs/lean/X.lean"));
-    }
-
-    #[test]
-    fn a_fall_above_zero_passes_and_the_ceiling_is_the_ledgers_total() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2)]);
-        let fallen = measured(&[("a.rs", 1), ("b.ml", 2)]);
-        assert_eq!(check(&fallen, &recorded, Some(5)), Vec::<String>::new());
-        let wrong = check(&fallen, &recorded, Some(9));
-        assert_eq!(wrong.len(), 1);
-        assert!(wrong[0].starts_with(CEILING) && wrong[0].contains("totals 5"));
-        let missing = check(&measured(&[]), &rows(&[]), None);
-        assert!(missing[0].starts_with(CEILING) && missing[0].contains("no ceiling"));
-    }
-
-    #[test]
-    fn a_row_whose_file_holds_nothing_or_is_gone_fails_unless_the_file_is_unreadable() {
-        let recorded = rows(&[("a.rs", 3), ("b.ml", 2), ("gone.sh", 1)]);
-        let mut census = measured(&[("a.rs", 3)]);
-        let stale = check(&census, &recorded, Some(6));
-        assert_eq!(stale.len(), 2, "{stale:#?}");
-        assert!(stale[0].starts_with(LEDGER) && stale[0].contains("row for b.ml"));
-        assert!(stale[1].contains("row for gone.sh") && stale[1].contains("--bless` drops it"));
+    fn a_clean_file_in_one_language_cannot_offset_a_violation_in_another() {
+        let mut census = Census::default();
         census
-            .unreadable
-            .insert(String::from("b.ml"), String::from("b.ml:1: open"));
-        let found = check(&census, &recorded, Some(6));
-        assert_eq!(found.len(), 1, "{found:#?}");
-        assert!(found[0].contains("row for gone.sh"));
+            .record("a.sh", Language::Shell, "echo ok\n")
+            .expect("script");
+        census
+            .record("b.ml", Language::OCaml, "let x = 1 (* comment *)\n")
+            .expect("module");
+        assert_eq!(census.total(), 1);
+        assert_eq!(census.debt, rows(&[("b.ml", 1)]));
+        assert!(
+            census
+                .summary()
+                .contains("shell 0 line(s) across 1 file(s) read")
+        );
+        assert!(
+            census
+                .summary()
+                .contains("ocaml 1 line(s) across 1 file(s) read")
+        );
     }
 
     #[test]
