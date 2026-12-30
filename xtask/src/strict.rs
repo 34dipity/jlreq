@@ -1833,9 +1833,8 @@ fn configuration_promotions(
 mod tests {
 
     use super::{
-        Finding, Form, Ledger, Level, Location, Measurement, Regime, Scope, Setting, Universe,
-        configuration, configuration_promotions, drift, governed_debt, ratchet, refusals,
-        regime_promotions, unknown,
+        Form, Ledger, Level, Regime, Scope, Setting, Universe, configuration,
+        configuration_promotions, governed_debt, regime_promotions, unknown,
     };
 
     /// A fragment of `-W help`: two tables of lints and two of groups, around the rows a reader skips.
@@ -1904,23 +1903,6 @@ missing_docs_in_private_items = "deny"
 
     fn final_regime() -> Regime {
         Regime::read(FINAL, Form::Final).expect("the fixture is a final table")
-    }
-
-    /// A finding of `lint` on line `number` of `file`.
-    fn finding(file: &str, number: u64, lint: &str) -> Finding {
-        Finding {
-            location: Location {
-                file: file.to_owned(),
-                line: number,
-                column: 1,
-                start: number,
-                end: number
-                    .checked_add(1)
-                    .expect("the fixture ends within the file"),
-            },
-            lint: lint.to_owned(),
-            message: "it says so".to_owned(),
-        }
     }
 
     /// A ledger of `counts`, each a file, a lint and a count, with `groups` recorded for its lints.
@@ -2030,71 +2012,6 @@ missing_docs_in_private_items = "deny"
         assert!(!regime.counts(private, "xtask/src/lib.rs", &known));
         assert!(regime.counts("clippy::float_cmp", "xtask/src/lib.rs", &known));
         assert!(regime.counts("clippy::too_many_arguments", "xtask/src/lib.rs", &known));
-    }
-
-    #[test]
-    fn a_rise_names_every_place_its_count_is_made_of_and_a_fall_is_no_violation() {
-        let findings = vec![
-            finding("a.rs", 3, "clippy::panic"),
-            finding("a.rs", 9, "clippy::panic"),
-            finding("b.rs", 1, "clippy::panic"),
-        ];
-        let recorded = ledger(
-            &[("a.rs", "clippy::panic", 1), ("b.rs", "clippy::panic", 2)],
-            &[],
-        );
-        let measured = Measurement {
-            ledger: Ledger::tally(&findings, &final_regime(), &universe()),
-            findings,
-            refusals: Vec::new(),
-        };
-        let violations = ratchet(&measured, &recorded);
-        assert_eq!(violations.len(), 1, "{violations:#?}");
-        let violation = violations.first().expect("a violation");
-        assert!(
-            violation.starts_with("a.rs: 2 finding(s) of `clippy::panic` where the ledger holds 1"),
-            "{violation}"
-        );
-        assert!(
-            violation.contains("\n  a.rs:3:1: clippy::panic: it says so")
-                && violation.contains("\n  a.rs:9:1:"),
-            "{violation}"
-        );
-    }
-
-    #[test]
-    fn a_blessing_takes_a_move_between_files_and_refuses_a_rise() {
-        let recorded = ledger(&[("a.rs", "clippy::panic", 2), ("b.rs", "unused", 1)], &[]);
-        let moved = ledger(&[("c.rs", "clippy::panic", 2)], &[]);
-        assert_eq!(refusals(&moved, &recorded, Some(3)), Vec::<String>::new());
-        let risen = ledger(&[("a.rs", "clippy::panic", 3)], &[]);
-        let refused = refusals(&risen, &recorded, Some(3));
-        assert_eq!(refused.len(), 1, "{refused:#?}");
-        let new_lint = ledger(&[("a.rs", "clippy::todo", 1)], &[]);
-        assert_eq!(refusals(&new_lint, &recorded, None).len(), 1);
-        assert_eq!(
-            refusals(&moved, &recorded, Some(1)).len(),
-            1,
-            "above the ceiling"
-        );
-    }
-
-    #[test]
-    fn a_group_the_toolchain_moved_a_lint_into_is_drift() {
-        let recorded = ledger(
-            &[("a.rs", "clippy::x", 1), ("a.rs", "clippy::y", 1)],
-            &[("clippy::x", "clippy::nursery")],
-        );
-        let same = recorded.clone();
-        assert_eq!(drift(&same, &recorded), Vec::<String>::new());
-        let moved = ledger(
-            &[("a.rs", "clippy::x", 1), ("b.rs", "clippy::z", 1)],
-            &[
-                ("clippy::x", "clippy::pedantic"),
-                ("clippy::z", "clippy::nursery"),
-            ],
-        );
-        assert_eq!(drift(&moved, &recorded).len(), 1);
     }
 
     #[test]

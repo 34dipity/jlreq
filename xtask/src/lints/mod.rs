@@ -461,6 +461,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn panicking_if_a_value_is_missing_is_rejected() {
+        check_clippy(
+            "#[must_use] pub fn read(data: Option<u8>) -> u8 { data.unwrap() }",
+            Some("used `unwrap()`"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
