@@ -346,6 +346,13 @@ fn replay_seeds_share_the_reader_and_shrink_predicate() {
     assert_eq!(missing, [""; 0]);
 }
 
+#[test]
+fn flow_seeds_share_the_plan_and_lines() {
+    let missing = missing_decoder_calls("region_flow", "flow_input", &["plan", "lines"])
+        .expect("the harness and lock source");
+    assert_eq!(missing, [""; 0]);
+}
+
 /// The compiler refuses an unused import, so these items show that the harness wraps its input and lays out text.
 #[test]
 fn the_font_harness_shapes_the_fonts_of_a_native_test() {
