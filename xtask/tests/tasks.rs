@@ -1534,8 +1534,7 @@ fn run_the_proof_canary_without_a_shell() {
     );
 }
 
-fn menu() -> BTreeMap<String, String> {
-    let source = read("Justfile").expect("Justfile");
+fn menu(source: &str) -> BTreeMap<String, String> {
     let mut items = BTreeMap::new();
     for (previous, line) in source.lines().zip(source.lines().skip(1)) {
         if line.starts_with([' ', '\t', '#', '[']) || line.contains(":=") {
@@ -1556,7 +1555,8 @@ fn menu() -> BTreeMap<String, String> {
 
 #[test]
 fn describe_every_listed_development_command() {
-    let items = menu();
+    let source = read("Justfile").expect("Justfile");
+    let items = menu(&source);
     let listed = [
         "fmt",
         "lint",
