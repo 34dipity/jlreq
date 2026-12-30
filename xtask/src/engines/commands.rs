@@ -29,7 +29,19 @@ fn manifests() -> io::Result<Vec<Manifest>> {
     Ok(found)
 }
 
-fn recipe(name: &str) -> io::Result<()> {
+pub(crate) fn named(name: &str) -> io::Result<Manifest> {
+    manifests()?
+        .into_iter()
+        .find(|m| m.name == name)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("unknown engine {name:?}"),
+            )
+        })
+}
+
+pub(crate) fn recipe(name: &str) -> io::Result<()> {
     let status = command(OsStr::new("just"), &[OsStr::new(name)])
         .current_dir(shared::workspace_root()?)
         .status()?;

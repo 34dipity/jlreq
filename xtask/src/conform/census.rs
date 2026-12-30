@@ -16,6 +16,7 @@ mod engines;
 mod groups;
 mod report;
 mod revision;
+pub(crate) mod selected;
 
 use engines::parse as engines;
 use groups::{capture, kinds};
@@ -389,6 +390,17 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::{BTreeSet, PROTOCOL, SPECIFICATION, compare, io, write};
+
+    #[test]
+    fn single_comparisons_reject_unknown_engines_before_starting_a_probe() {
+        let gate = crate::gate("census-engine");
+        assert_eq!(gate.map(|g| g.name), Some("census-engine"));
+        let run = gate.expect("census comparison").run;
+        let args = ["unknown-engine", "simple", "unavailable-probe"].map(str::to_owned);
+        let error = run(&args).expect_err("engine without a manifest");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("unknown-engine"));
+    }
 
     fn answer(id: &str, advances: [u32; 2]) -> String {
         format!(
