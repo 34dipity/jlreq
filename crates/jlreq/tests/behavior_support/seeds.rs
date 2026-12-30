@@ -15,8 +15,8 @@ use std::sync::Arc;
 use jlreq::{FontLibrary, LayoutEngine, LayoutOptions, TabAlignment, Widow, WritingMode, replay};
 use jlreq_core::trace::{Categories, Trace};
 use jlreq_core::{
-    Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, InputError,
-    Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, TabStop as CoreTabStop,
+    Alignment, Break, Cluster, Composer, CompositionLimits, Frame, InputError, Paragraph,
+    ShapedText, Size, TabStop as CoreTabStop,
 };
 
 use super::composition_input::byte;
@@ -79,33 +79,6 @@ fn input_error(record: &mut Record, error: &InputError) {
     record.text(&error.to_string());
 }
 
-/// A shaped annotation of half-em clusters.
-fn annotation(source: &str) -> Result<ShapedText, InputError> {
-    let clusters = crate::scenarios::character_ranges(source)
-        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(500)));
-    ShapedText::new(source, Size::square(500)?, Frame::FullEm, clusters)
-}
-
-/// The one construct a structured composition seed places on its first cluster.
-fn structure(selector: u8, base_end: usize) -> Result<Construct, InputError> {
-    let range = 0..base_end;
-    Ok(match selector % 9 {
-        0 => {
-            let reading = annotation("かな")?;
-            let run = RubyRun::new(range.clone(), 0..reading.source().len());
-            Construct::ruby(Ruby::new(RubyKind::Group, range, reading, [run])?)
-        },
-        1 => Construct::tate_chu_yoko(range),
-        2 => Construct::emphasis_dots(range, '・'),
-        3 => Construct::warichu(range),
-        4 => Construct::furiwake(range, 1, jlreq_core::BlockExtent::zero()),
-        5 => Construct::jidori(range, 2),
-        6 => Construct::reference_mark(range, annotation("※")?),
-        7 => Construct::script(range, annotation("注")?),
-        _ => Construct::formula(range),
-    })
-}
-
 /// The paragraph a composition seed builds, or the refusal building it met.
 fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, InputError> {
     let repeated = (0..=byte(data, 1) % 64).len();
@@ -116,7 +89,7 @@ fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, I
         _ => "零幅病的入力".repeat(repeated),
     };
     let advance = composition_advance(byte(data, 2));
-    let clusters: Vec<Cluster> = crate::scenarios::character_ranges(&source)
+    let clusters: Vec<Cluster> = composition_input::character_ranges(&source)
         .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
         .collect();
     let base_end = clusters.first().map_or(0, |cluster| cluster.range().end);
@@ -134,13 +107,8 @@ fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, I
         },
         clusters,
     )?;
-    let use_structure = byte(data, 5) & 1 != 0;
     let breaks = composition_breaks(&source, data);
-    let constructs = if use_structure {
-        vec![structure(byte(data, 6), base_end)?]
-    } else {
-        Vec::new()
-    };
+    let constructs = composition_input::structure(data, base_end)?;
     let tabs = if source.contains('\t') {
         vec![CoreTabStop::new(
             jlreq_core::InlineExtent::from_units(2_000),
