@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Check source comments against `docs/design/comments.md`.
+//!
 //! Each language has a lexer that recognizes documentation, directives, and SPDX headers.
 //! Report any other comment on each line with text and reject unreadable sources.
 
