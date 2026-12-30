@@ -2,22 +2,9 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The `comments` gate: code says what it does in its names and its documentation, and nowhere beside it.
-//!
-//! Every language this repository writes code in keeps one policy (`docs/design/comments.md`).
-//! A source file carries its SPDX header, the documentation its language's documentation tool reads, and the few lines a tool reads as directives; any other comment is refused.
-//! What such a comment says belongs in a name, in the documentation of the item it is about, in the message of an assertion, or in `docs/decisions/`.
-//!
-//! The tree does not hold that yet, so the gate is a ratchet.
-//! `docs/comment-debt.toml` counts, file by file, the lines that hold a refused comment, and `xtask/ceilings/comment-debt.txt` holds their total.
-//! A file whose count rises fails, and so does a file with no row that gains one, a row whose file holds no refused comment any more or is no longer a source the gate reads, a ceiling that is not the ledger's total, a row under `engines/haskell/` or `proofs/`, which carry no debt at all, and a source the gate cannot lex.
-//! The SPDX header is kept only as the file's syntax writes it, at the top of the file; a header in any other form is counted as the comments it then is, so a new file written with one fails as a file with no row that gains some.
-//! A count that falls and stays above zero passes without a word.
-//! `cargo run -p xtask -- comments --bless` only lowers: it writes the lower figures, drops the rows that budget nothing, and lowers the ceiling to their total, and it refuses a file whose count rose above its row, a file with no row that holds a refused comment, and a total above the ceiling.
-//!
-//! Each language is read by a lexer of its own, which knows where that language's strings, character literals and comments begin and end, and which of its comments are documentation.
-//! Rust is the exception: rustc's own rules read it, through `proc-macro2`.
-//! Configuration files — TOML, YAML, the `Justfile`, `dune`, Cabal files and the Lake file — are not code and are not read.
+//! Check source comments against `docs/design/comments.md`.
+//! Each language has a lexer that recognizes documentation, directives, and SPDX headers.
+//! Report any other comment on each line with text and reject unreadable sources.
 
 mod haskell;
 mod header;
@@ -44,7 +31,7 @@ const NAME: &str = "comments";
 /// The `comments` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
     name: NAME,
-    purpose: "no source file gains a comment other than its documentation, its SPDX header and a directive a tool reads",
+    purpose: "report unreadable sources and comments outside documentation, SPDX headers, and tool directives",
     reference: "docs/design/comments.md",
     run,
 };
@@ -269,8 +256,6 @@ fn lines(source: &str, ranges: &[Range<usize>], header: Option<&Range<usize>>) -
 /// What reading the tree found.
 #[derive(Debug, Default)]
 struct Census {
-    /// The lines of refused comments in every file that holds any.
-    debt: BTreeMap<String, usize>,
     /// Line numbers of refused comments by source path.
     refused: BTreeMap<String, Vec<usize>>,
     /// Every file that does not open with its SPDX header, whose header lines count among its refused comments.
@@ -302,7 +287,7 @@ impl Census {
 
     /// The lines of refused comments in the whole tree.
     fn total(&self) -> usize {
-        self.debt.values().sum()
+        self.refused.values().map(Vec::len).sum()
     }
 
     /// Record what reading the source at `path` found.
@@ -331,7 +316,6 @@ impl Census {
                     .checked_add(count)
                     .ok_or_else(|| io::Error::other("too many comment lines"))?;
                 if count > 0 {
-                    self.debt.insert(path.to_owned(), count);
                     self.refused.insert(path.to_owned(), reading.refused);
                 }
             },
@@ -339,7 +323,7 @@ impl Census {
         Ok(())
     }
 
-    /// One line naming every language's files and debt.
+    /// File and comment totals by language.
     fn summary(&self) -> String {
         Language::ALL
             .iter()
@@ -392,7 +376,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     println!(
         "{NAME}: {total} line(s) of refused comments in {files} source file(s): {languages}",
         total = census.total(),
-        files = census.debt.len(),
+        files = census.refused.len(),
         languages = census.summary(),
     );
     Ok(census.violations())
@@ -436,11 +420,17 @@ mod tests {
         assert!(messages.iter().any(|line| line.starts_with("b.sh:2:")));
     }
 
-    /// Expected counts by source file.
-    fn rows(rows: &[(&str, usize)]) -> BTreeMap<String, usize> {
-        rows.iter()
-            .map(|(path, count)| ((*path).to_owned(), *count))
-            .collect()
+    #[test]
+    fn the_line_total_counts_the_same_locations_as_the_diagnostics() {
+        let census = Census {
+            refused: BTreeMap::from([
+                ("a.sh".to_owned(), vec![2, 5]),
+                ("b.ml".to_owned(), vec![3]),
+            ]),
+            ..Census::default()
+        };
+        assert_eq!(census.total(), 3);
+        assert_eq!(census.total(), census.violations().len());
     }
 
     #[test]
@@ -574,7 +564,7 @@ mod tests {
             .record("b.ml", Language::OCaml, "let x = 1 (* comment *)\n")
             .expect("module");
         assert_eq!(census.total(), 1);
-        assert_eq!(census.debt, rows(&[("b.ml", 1)]));
+        assert_eq!(census.refused["b.ml"], [1]);
         assert!(
             census
                 .summary()
@@ -597,7 +587,7 @@ mod tests {
         census
             .record("k.rs", Language::Rust, &source)
             .expect("Rust source");
-        assert_eq!(census.debt, rows(&[("k.rs", 2)]));
+        assert_eq!(census.refused["k.rs"].len(), 2);
         assert!(census.headless.is_empty());
         assert!(census.unreadable.is_empty());
     }
@@ -611,7 +601,7 @@ mod tests {
         assert_eq!(census.unreadable.len(), 2);
         assert!(census.unreadable["a.mli"].starts_with("a.mli:1:"));
         assert!(census.unreadable["b.ml"].starts_with("b.ml:2:"));
-        assert!(census.debt.is_empty());
+        assert!(census.refused.is_empty());
         assert_eq!(census.total(), 0);
     }
 
@@ -627,7 +617,7 @@ mod tests {
         census
             .record("c.rs", Language::Rust, "fn f() {}\n")
             .expect("the fixture counts fit");
-        assert_eq!(census.debt, rows(&[("a.sh", 2)]));
+        assert_eq!(census.refused["a.sh"], [1, 2]);
         assert_eq!(census.total(), 2);
         assert!(census.headless.contains("a.sh") && census.headless.contains("c.rs"));
         assert_eq!(census.unreadable.len(), 1);
