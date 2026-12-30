@@ -18,18 +18,15 @@ mod support;
 
 #[path = "../../crates/jlreq/tests/annotation_support/mod.rs"]
 mod annotation_support;
+#[path = "../../crates/jlreq/tests/behavior_support/layout_input.rs"]
+mod layout_input;
 
 use std::hint::black_box;
 use std::sync::Arc;
 
-use jlreq::{
-    Affinity, BaseDirection, DocumentBuilder, FontLibrary, FontSize, LayoutEngine, LayoutOptions,
-    LineExtent, ParagraphStyle, ResourceLimits, SpanStyle, TabAlignment, TabStop, Widow,
-    WritingMode,
-};
+use jlreq::{Affinity, FontLibrary, FontSize, LayoutEngine, LayoutOptions, LineExtent};
 use support::{assert_ok, byte_text};
 
-const MAX_TEXT_BYTES: usize = 16 * 1024;
 const RECOVERY_LINE_EXTENT: f32 = 64.0;
 const RECOVERY_FONT_SIZE: f32 = 16.0;
 
@@ -100,81 +97,18 @@ fn check_result(result: Result<jlreq::TextLayout, jlreq::LayoutError>) {
 }
 
 fn sample_options(controls: &[u8], text_length: usize) -> Option<LayoutOptions> {
-    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
-    let line_extent = match byte(0) % 5 {
-        0 => f32::NAN,
-        1 => f32::INFINITY,
-        2 => 0.0,
-        3 => 1.0,
-        _ => f32::from(byte(1)).mul_add(8.0, 16.0),
-    };
-    let font_size = match byte(2) % 4 {
-        0 => f32::NEG_INFINITY,
-        1 => 0.0,
-        2 => 1.0,
-        _ => f32::from(byte(3)).mul_add(0.25, 4.0),
-    };
-    let (Ok(line_extent), Ok(font_size)) = (
-        LineExtent::try_new(line_extent),
-        FontSize::try_new(font_size),
-    ) else {
+    let Ok(options) = layout_input::options(controls, text_length) else {
         return None;
     };
-    let options = LayoutOptions::new(line_extent, font_size)
-        .with_writing_mode(if byte(4) & 1 == 0 {
-            WritingMode::HorizontalTb
-        } else {
-            WritingMode::VerticalRl
-        })
-        .with_base_direction(match byte(5) % 3 {
-            0 => BaseDirection::Auto,
-            1 => BaseDirection::LeftToRight,
-            _ => BaseDirection::RightToLeft,
-        })
-        .with_limits(
-            ResourceLimits::default()
-                .with_max_input_bytes(text_length.max(MAX_TEXT_BYTES))
-                .with_max_fonts(4)
-                .with_max_font_bytes(2 * 1024 * 1024)
-                .with_max_paragraphs(512)
-                .with_max_runs(16 * 1024)
-                .with_max_glyphs(64 * 1024)
-                .with_max_constructs(512)
-                .with_max_core_operations(250_000),
-        );
-
     let options = assert_ok(
-        options
-            .with_widow(if byte(6) & 1 == 0 {
-                Widow::Allow
-            } else {
-                Widow::MinimumClusters(u16::from(byte(6)))
-            })
-            .with_first_line_indent(f32::from(byte(7) % 32)),
+        layout_input::indent(controls, options),
         "an indent between 0 and 31 is representable",
     )?;
     let stop = assert_ok(
-        TabStop::try_new(
-            f32::from(byte(5)).mul_add(4.0, 1.0),
-            TabAlignment::Character('.'),
-        ),
+        layout_input::stop(controls),
         "a tab position between 1 and 1021 is positive and representable",
     )?;
     Some(options.with_tab_stops([stop]))
-}
-
-fn sample_document(text: &str, controls: &[u8]) -> Result<jlreq::Document, jlreq::LayoutError> {
-    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
-    let mut builder = DocumentBuilder::new(text);
-    let half = text.len() / 2;
-    check_setup(builder.span(0..half.max(1), SpanStyle::plain().with_family("Fuzz")));
-    check_setup(builder.paragraph_style(
-        0..text.len().max(1),
-        ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
-    ));
-    check_setup(builder.furiwake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5));
-    check_setup(builder.discretionary_break(usize::from(byte(4))));
-    builder.build()
 }
 
 fn check_replay(
@@ -220,12 +154,7 @@ fn exercise(data: &[u8]) {
             .is_ok_and(|report| report == &annotation_support::EXPECTED),
         "mandatory SDK annotation exercise failed: {annotations:?}"
     );
-    let controls = data.get(..8).unwrap_or(data);
-    let body = data.get(controls.len()..).unwrap_or_default();
-    let text_bytes = body
-        .get(..body.len().min(MAX_TEXT_BYTES))
-        .unwrap_or_default();
-    let text = byte_text(text_bytes);
+    let (controls, text) = layout_input::split(data);
     let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
     let Some(options) = sample_options(controls, text.len()) else {
         return;
@@ -266,7 +195,7 @@ fn exercise(data: &[u8]) {
             "the engine answered differently after what it was asked before"
         );
 
-        match sample_document(&text, controls) {
+        match layout_input::document(&text, controls, check_setup) {
             Err(error) => assert_ne!(error.code(), ""),
             Ok(document) => {
                 check_replay(&mut engine, &document, &valid_fonts, &options);

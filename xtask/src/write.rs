@@ -129,16 +129,17 @@ fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-fn report_permissions(report: &Path, inputs: [&str; 3]) -> io::Result<Option<fs::Permissions>> {
+fn report_permissions(report: &Path, inputs: &[&Path]) -> io::Result<Option<fs::Permissions>> {
     match fs::symlink_metadata(report) {
         Ok(target) if !target.is_file() => Err(io::Error::other(
             "expected a regular report separate from the inputs",
         )),
         Ok(target) => {
-            for input in inputs {
-                if same_file(report, Path::new(input))? {
+            for &input in inputs {
+                if same_file(report, input)? {
                     return Err(io::Error::other(format!(
-                        "report would replace input {input}"
+                        "report would replace input {}",
+                        input.display()
                     )));
                 }
             }
@@ -154,15 +155,23 @@ pub(crate) fn new_file(path: &Path) -> io::Result<fs::File> {
     fs::File::create_new(path)
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Only the writer publishes a complete comparison."
-)]
 pub(crate) fn comparison(
     report: &Path,
     inputs: [&str; 3],
     compare: impl FnOnce(&Path) -> io::Result<usize>,
 ) -> io::Result<usize> {
+    replace(report, &inputs.map(Path::new), compare)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Only the writer publishes a complete file."
+)]
+pub(crate) fn replace<T>(
+    report: &Path,
+    inputs: &[&Path],
+    compare: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<T> {
     let parent = report
         .parent()
         .ok_or_else(|| io::Error::other("missing output directory"))?;

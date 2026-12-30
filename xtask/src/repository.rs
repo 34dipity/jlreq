@@ -36,15 +36,31 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-fn run(arguments: &[String]) -> io::Result<Vec<String>> {
-    if let Some(first) = arguments.first() {
+fn write_trace_support(root: &Path, arguments: &[String]) -> io::Result<Vec<String>> {
+    if arguments != ["--write-trace-support"] {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("the repository gate takes no arguments; got `{first}`"),
+            "expected only --write-trace-support",
         ));
     }
+    let [source, copy] = TRACE_SUPPORT.map(|name| root.join(name));
+    let contents = fs::read_to_string(&source)?;
+    if fs::symlink_metadata(&copy).is_ok_and(|entry| entry.is_file())
+        && fs::read(&copy)? == contents.as_bytes()
+    {
+        return Ok(Vec::new());
+    }
+    crate::write::replace(&copy, &[&source], |pending| {
+        crate::write::file(pending, contents.as_bytes())
+    })?;
+    Ok(Vec::new())
+}
 
+fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let root = shared::workspace_root()?;
+    if !arguments.is_empty() {
+        return write_trace_support(&root, arguments);
+    }
     let files = tracked_files(&root)?;
     let tracked: Vec<String> = files
         .iter()
@@ -217,16 +233,14 @@ fn declared_example_names(manifest: &str) -> Vec<String> {
     names
 }
 
-/// Files that exist twice on purpose, and must stay byte-identical.
-///
-/// A published crate carries its own tests and nothing above its own root, so a `#[path]` reaching into a sibling crate compiles in the workspace and fails the moment `cargo package` extracts the archive — which is where `scripts/verify-crates.sh` runs the suite.
-/// A workspace member holding the shared file would have to be published itself to be a path dev-dependency of a published crate.
-/// So the file is written twice, and the drift that would otherwise follow is answered here rather than by discipline.
+/// Each package needs a local reader for its archived tests.
+const TRACE_SUPPORT: [&str; 2] = [
+    "crates/jlreq-core/tests/trace_support/mod.rs",
+    "crates/jlreq/tests/trace_support/mod.rs",
+];
+
 const DUPLICATED: [[&str; 2]; 2] = [
-    [
-        "crates/jlreq-core/tests/trace_support/mod.rs",
-        "crates/jlreq/tests/trace_support/mod.rs",
-    ],
+    TRACE_SUPPORT,
     [
         "crates/jlreq-conformance/tests/lock_support/mod.rs",
         "crates/jlreq/tests/behavior_support/lock.rs",
@@ -240,10 +254,12 @@ fn duplicated_source_violations(root: &Path) -> io::Result<Vec<String>> {
         let first = fs::read_to_string(root.join(one))?;
         let second = fs::read_to_string(root.join(other))?;
         if first != second {
-            violations.push(format!(
-                "{one} and {other} are one file written twice and no longer agree; copy \
-                 whichever is right over the other"
-            ));
+            let repair = if [one, other] == TRACE_SUPPORT {
+                "run `just generate` to copy the trace reader from jlreq-core"
+            } else {
+                "keep the lock readers identical"
+            };
+            violations.push(format!("{other} differs from {one}, {repair}"));
         }
     }
     Ok(violations)
@@ -1520,6 +1536,44 @@ mod tests {
             request_figures("125,373 requests, and the 125,373-request census"),
             vec![125_373]
         );
+    }
+
+    #[test]
+    fn trace_generation_repairs_only_the_facade_copy() {
+        let [[core, facade], [first, second]] = super::DUPLICATED;
+        let scratch = crate::write::Scratch::new(
+            "trace-reader",
+            &[
+                (core, "source"),
+                (facade, "stale"),
+                (first, "a"),
+                (second, "b"),
+            ],
+        )
+        .expect("a pair of readers");
+        let root = scratch.path();
+        let inspect = || super::duplicated_source_violations(root);
+        let write = || {
+            super::write_trace_support(root, &["--write-trace-support".to_owned()])
+                .expect("a writable copy")
+        };
+        let read = |name: &str| fs::read(root.join(name)).expect("the reader");
+        let issues = inspect().expect("both pairs exist");
+        assert_eq!(issues.len(), 2);
+        assert!(issues.iter().any(|issue| issue.contains("just generate")));
+        super::write_trace_support(root, &["--write".to_owned()]).expect_err("unknown flag");
+        assert_eq!(read(facade), b"stale");
+        assert_eq!(write(), Vec::<String>::new());
+        assert_eq!(read(facade), b"source");
+        crate::write::remove_file(&root.join(facade)).expect("remove the copy");
+        inspect().expect_err("missing copy");
+        assert_eq!(write(), Vec::<String>::new());
+        assert_eq!(write(), Vec::<String>::new());
+        assert_eq!(read(facade), b"source");
+        assert_eq!(read(core), b"source");
+        assert_eq!(read(first), b"a");
+        assert_eq!(read(second), b"b");
+        assert_eq!(inspect().expect("both pairs exist").len(), 1);
     }
 
     #[test]

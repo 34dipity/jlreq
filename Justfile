@@ -368,6 +368,7 @@ derive-check:
 # Emit the specification data from spec/ (docs/design/generation.md).
 generate:
     cargo run --quiet -p xtask -- generate
+    cargo run --quiet -p xtask -- repository --write-trace-support
 
 # Prove that regenerating the specification data would change no byte. This is the gate;
 # `just generate` is the writer.

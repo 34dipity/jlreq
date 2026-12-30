@@ -240,8 +240,9 @@ Two things a reader has to know about the columns:
 Both golden suites print that before they print the bytes, because "these two blobs differ" is the wrong resolution for what the goldens exist to catch — a change that reorders the adjustment ladder moves fifty lines and means one thing, a change that charges one different surcharge moves one line and means another, and the two look alike in a wall of text.
 `diffcase` answers a conformance difference by JSON path; this is the same resolution for the reasoning.
 
-One reader, written twice only because a published crate's tests reach nothing above that crate's own root.
-`crates/jlreq/tests/trace_support/mod.rs` is the same file byte for byte, and `xtask repository` holds the two copies to each other: a reader that drifted from the writer would be worse than no reader at all.
+Each package includes its own tests, so each archive needs a copy of the reader.
+Edit the reader in `jlreq-core` and run `just generate` to update `crates/jlreq/tests/trace_support/mod.rs`.
+`just repository` checks the copies byte for byte without writing either file.
 
 ## The goldens
 

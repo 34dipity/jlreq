@@ -15,6 +15,8 @@
 
 mod entry;
 
+#[path = "../../crates/jlreq/tests/behavior_support/replay_input.rs"]
+mod replay_input;
 mod support;
 
 use std::hint::black_box;
@@ -22,11 +24,8 @@ use std::hint::black_box;
 use jlreq::replay;
 use support::{assert_ok, byte_text};
 
-const MAX_SHRINK_ATTEMPTS: usize = 64;
-
 fn exercise(data: &[u8]) {
-    let text = byte_text(data);
-    let Ok(bundle) = black_box(replay::read(&text)) else {
+    let Ok(bundle) = black_box(replay_input::read(data)) else {
         return;
     };
 
@@ -64,11 +63,10 @@ fn exercise(data: &[u8]) {
         "only an empty font capture matches an empty library"
     );
 
-    let wanted = |held: &replay::Bundle| !held.document().text().is_empty();
-    if wanted(&bundle) {
-        let shrunk = black_box(replay::shrink_within(&bundle, MAX_SHRINK_ATTEMPTS, wanted));
+    if replay_input::wanted(&bundle) {
+        let shrunk = black_box(replay_input::shrink(&bundle));
         assert!(
-            wanted(shrunk.bundle()),
+            replay_input::wanted(shrunk.bundle()),
             "a reduced bundle stopped qualifying"
         );
         assert_eq!(
