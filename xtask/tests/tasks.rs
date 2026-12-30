@@ -1518,3 +1518,55 @@ fn run_the_proof_canary_without_a_shell() {
         ["cargo run --quiet -p xtask -- lean-selftest"]
     );
 }
+
+fn menu() -> BTreeMap<String, String> {
+    let source = read("Justfile").expect("Justfile");
+    let mut items = BTreeMap::new();
+    for (previous, line) in source.lines().zip(source.lines().skip(1)) {
+        if line.starts_with([' ', '\t', '#', '[']) || line.contains(":=") {
+            continue;
+        }
+        let Some((name, _)) = header(line) else {
+            continue;
+        };
+        if previous != "[private]" && !name.starts_with('_') {
+            items.insert(
+                name,
+                previous.strip_prefix("# ").unwrap_or_default().to_owned(),
+            );
+        }
+    }
+    items
+}
+
+#[test]
+fn describe_every_listed_development_command() {
+    let items = menu();
+    for name in [
+        "fmt",
+        "lint",
+        "check",
+        "test",
+        "verify",
+        "ci",
+        "doc",
+        "examples",
+        "derive",
+        "generate",
+        "engines",
+        "conform",
+        "conform-engines",
+        "conform-documents",
+        "conform-exhaustive",
+        "diffcase",
+        "census",
+        "census-all",
+        "mutants-smoke",
+        "local-check",
+        "release-check",
+    ] {
+        let summary = items.get(name).expect("listed recipe");
+        assert!(summary.ends_with('.'));
+        assert!(!summary.starts_with('('));
+    }
+}

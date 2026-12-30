@@ -337,8 +337,7 @@ semver:
 direction:
     cargo run --quiet -p xtask -- direction
 
-# Read the vendored specification snapshot into spec/derived/. Stage 1 of the pipeline
-# (docs/design/generation.md).
+# Derive the reference tables from the vendored specification.
 derive:
     cargo run --quiet -p xtask -- derive
 
@@ -619,6 +618,7 @@ mutants:
     just _mutants jlreq-core
     just _mutants jlreq-conformance
 
+# Run mutation tests for changes since the selected base.
 mutants-smoke base:
     just _mutants-smoke jlreq {{ quote(base) }}
     just _mutants-smoke jlreq-core {{ quote(base) }}
@@ -764,7 +764,7 @@ _conform-engines:
 #
 # POSIX shell only, like every recipe in this block.
 #
-# Explain one case's difference by JSON path; exits 1 when the answers differ.
+# Show which JSON paths differ between the two engines for one case.
 diffcase case *arguments: ocaml-build _sample-engine
     {{ diffcase_probe }} {{ case }} --engine {{ ocaml_engine }} --reference {{ sample_engine }} --suite crates/jlreq-conformance/suite.ndjson {{ arguments }}
 
