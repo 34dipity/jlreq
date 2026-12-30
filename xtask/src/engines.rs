@@ -30,6 +30,7 @@ use crate::shared::{self, Gate};
 pub(crate) mod commands;
 #[cfg(kani)]
 mod kani_laws;
+pub(crate) mod suite;
 use crate::write;
 
 const LOCALE_COUNT: usize = 2;
@@ -1372,6 +1373,16 @@ mod tests {
         assert_eq!(gate.map(|g| g.name), Some("available-engines"));
         let run = gate.expect("engine discovery").run;
         let failure = run(&["another-gate".to_owned()]).expect_err("only registered gates");
+        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_required_engine_milestone_cannot_select_an_empty_suite() {
+        let gate = crate::gate("engine-milestone");
+        assert_eq!(gate.map(|g| g.name), Some("engine-milestone"));
+        let run = gate.expect("engine suite").run;
+        let args = ["haskell", "0"].map(str::to_owned);
+        let failure = run(&args).expect_err("no selected cases");
         assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
     }
 
