@@ -54,8 +54,6 @@ extend-exclude = [
   # Machine-written readings of those files, quoting them verbatim: the specification's own sentences, its own anchor slugs (`kinds_of_tables_from_alocation_to_page_position` is W3C's spelling) and the Unicode names of the characters it lists.
   # Correcting one here would make the quotation false and would be overwritten by the next `just derive` anyway; the prose these files carry that *is* ours is written in xtask/src/, which typos does read (docs/design/generation.md).
   "spec/derived/**",
-  # `just fuzz-check` (cargo-fuzz) writes untracked, random-byte corpus files here locally; they aren't real text and shouldn't be spell-checked.
-  "fuzz/corpus/**",
 ]
 
 [type.toml]
