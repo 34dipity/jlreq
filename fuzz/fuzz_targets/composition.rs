@@ -17,11 +17,7 @@ mod support;
 
 use std::hint::black_box;
 
-use composition_input::byte;
-use jlreq_core::{
-    Alignment, Break, Cluster, Composer, Frame, Paragraph, ShapedText, Style, TabAlignment,
-    TabStop, Widow, WritingMode,
-};
+use jlreq_core::{Cluster, Composer, Frame, Paragraph, ShapedText, Style};
 use support::{assert_ok, byte_text};
 
 fn sample_paragraph(data: &[u8]) -> Option<Paragraph> {
@@ -32,69 +28,15 @@ fn sample_paragraph(data: &[u8]) -> Option<Paragraph> {
         composition_input::shaped(data),
         "a positive em and one cluster per character form a shaped text",
     )?;
-    let source = text.source();
-    let use_structure = byte(data, 5) & 1 != 0;
-    let breaks = if use_structure {
-        Vec::new()
-    } else {
-        source
-            .char_indices()
-            .skip(1)
-            .map(|(offset, _)| {
-                if byte(data, offset).is_multiple_of(17) {
-                    Break::mandatory(offset)
-                } else if byte(data, offset) & 1 == 0 {
-                    Break::allowed(offset)
-                } else {
-                    Break::discretionary(offset)
-                }
-            })
-            .collect()
-    };
     let constructs = assert_ok(
         composition_input::structure(data, base_end),
         "the first cluster accepts a constructed sample",
     )?;
-    let tabs = source
-        .contains('\t')
-        .then(|| {
-            assert_ok(
-                TabStop::new(
-                    jlreq_core::InlineExtent::from_units(2_000),
-                    TabAlignment::Character('.'),
-                ),
-                "a character tab stop at 2,000 units is a tab stop",
-            )
-        })
-        .flatten();
-    let Ok(paragraph) = Paragraph::builder(
-        text,
-        jlreq_core::InlineExtent::from_units(match byte(data, 7) % 4 {
-            0 => 1,
-            1 => 1_000,
-            2 => 20_000,
-            _ => i32::MAX,
-        }),
-    )
-    .breaks(breaks)
-    .constructs(constructs)
-    .tab_stops(tabs)
-    .first_line_indent(jlreq_core::InlineExtent::from_units(
-        if byte(data, 8) & 1 == 0 { 0 } else { i32::MAX },
-    ))
-    .alignment(match byte(data, 9) % 4 {
-        0 => Alignment::Start,
-        1 => Alignment::Center,
-        2 => Alignment::End,
-        _ => Alignment::Justify,
-    })
-    .widow(Widow::MinimumClusters(u16::from(byte(data, 10))))
-    .writing_mode(if byte(data, 11) & 1 == 0 {
-        WritingMode::HorizontalTb
-    } else {
-        WritingMode::VerticalRl
-    })
-    .build() else {
+    let builder = assert_ok(
+        composition_input::paragraph(data, text, constructs),
+        "a character tab stop at 2,000 units is a tab stop",
+    )?;
+    let Ok(paragraph) = builder.build() else {
         return None;
     };
 

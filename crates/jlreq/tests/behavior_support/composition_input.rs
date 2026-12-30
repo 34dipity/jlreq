@@ -3,13 +3,10 @@
 
 //! Paragraph input, search limits and trace size shared by the harness and the behavior lock.
 
-#[cfg(test)]
 use jlreq_core::{
-    Alignment, Break, Paragraph, ParagraphBuilder, TabAlignment, TabStop, Widow, WritingMode,
-};
-use jlreq_core::{
-    Cluster, CompositionLimits, Construct, Frame, InputError, Ruby, RubyKind, RubyRun, ShapedText,
-    Size, Style,
+    Alignment, Break, Cluster, CompositionLimits, Construct, Frame, InputError, Paragraph,
+    ParagraphBuilder, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop,
+    Widow, WritingMode,
 };
 
 pub(crate) const MAX_TRACED_CLUSTERS: usize = 24;
@@ -118,7 +115,6 @@ pub(crate) fn shaped(data: &[u8]) -> Result<(ShapedText, usize), InputError> {
     Ok((text, base_end))
 }
 
-#[cfg(test)]
 fn breaks(source: &str, data: &[u8]) -> Vec<Break> {
     if byte(data, 5) & 1 != 0 {
         return Vec::new();
@@ -138,7 +134,6 @@ fn breaks(source: &str, data: &[u8]) -> Vec<Break> {
         .collect()
 }
 
-#[cfg(test)]
 fn tab(source: &str) -> Result<Option<TabStop>, InputError> {
     source
         .contains('\t')
@@ -151,7 +146,6 @@ fn tab(source: &str) -> Result<Option<TabStop>, InputError> {
         .transpose()
 }
 
-#[cfg(test)]
 pub(crate) fn paragraph(
     data: &[u8],
     text: ShapedText,
