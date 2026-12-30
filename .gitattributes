@@ -14,6 +14,7 @@
 # They are compared byte-exact, so never rewrite LF <-> CRLF inside them.
 **/tests/fixtures/** -text
 fuzz/corpus/** -text
+fuzz/seeds/** -text
 
 # The conformance suite is a published deliverable rather than a fixture: it is read by implementations that are not this one, and `conform --check` refuses a case file holding a CR.
 # It is written with LF everywhere, on every platform.
