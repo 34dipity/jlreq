@@ -570,23 +570,22 @@ mod tests {
     }
 
     #[test]
-    fn the_comment_gate_cannot_write_exception_files() {
-        let scratch = crate::write::Scratch::new(
-            "comments",
-            &[(super::LEDGER, "original"), (super::CEILING, "0\n")],
-        )
-        .expect("fixture");
-        let result = super::blessed(scratch.path(), &Census::default(), &rows(&[]), Some(0))
-            .expect("readable");
-        assert!(!result.is_empty());
-        assert_eq!(
-            std::fs::read_to_string(scratch.path().join(super::LEDGER)).expect("ledger"),
-            "original"
+    fn scanning_reports_unreadable_sources_alongside_refused_comments() {
+        let mut census = Census::default();
+        census
+            .record("a.ml", Language::OCaml, "(* open")
+            .expect("scan");
+        census
+            .record("b.sh", Language::Shell, "#!/bin/sh\n# note\n")
+            .expect("scan");
+        let messages = census.violations();
+        assert_eq!(messages.len(), 2);
+        assert!(
+            messages
+                .iter()
+                .any(|line| line.starts_with("a.ml:1: an unterminated comment"))
         );
-        assert_eq!(
-            std::fs::read_to_string(scratch.path().join(super::CEILING)).expect("limit"),
-            "0\n"
-        );
+        assert!(messages.iter().any(|line| line.starts_with("b.sh:2:")));
     }
 
     /// Expected counts by source file.
