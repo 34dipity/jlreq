@@ -499,6 +499,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn lint_expectations_cannot_hide_an_unchecked_index() {
+        check_clippy(
+            "#[must_use] #[expect(clippy::indexing_slicing, reason = \"caller checks the length\")] \
+             pub const fn at(data: &[u8], n: usize) -> u8 { data[n] }",
+            Some("E0453"),
+        );
+    }
+
     fn words(arguments: &[&str]) -> Vec<String> {
         arguments.iter().map(|word| (*word).to_owned()).collect()
     }
