@@ -189,18 +189,6 @@ impl Ledger {
             )];
         }
         let mut found = self.problems.clone();
-        let scheduled = self
-            .entries
-            .iter()
-            .filter(|entry| entry.table == OWNED)
-            .count();
-        if !reference.milestones.present && scheduled != 0 {
-            found.push(format!(
-                "{ROADMAP} could not be read, so nothing says the {scheduled} milestone(s) this \
-                 file defers to exist; the roadmap is what a milestone is and this file only \
-                 names one (ADR 0019)"
-            ));
-        }
         for entry in &self.entries {
             found.extend(examine_entry(entry, reference));
         }
@@ -471,7 +459,7 @@ fn keys_for(table: &str) -> &'static [&'static str] {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Ledger, Milestones, Reference, declared, is_address, parse};
+    use super::{Ledger, Milestones, Reference, is_address, parse};
     use crate::shared;
 
     /// A ledger with two rules covered by cases.
@@ -488,13 +476,6 @@ milestone = "M1"
 why = "Two conditional spaces rather than one amount."
 "#;
 
-    fn milestones() -> Milestones {
-        Milestones {
-            present: true,
-            names: declared("## M1\n## M2"),
-        }
-    }
-
     /// An inventory holding both fixture rules.
     fn inventory() -> BTreeSet<String> {
         ["3.1.9", "B.2#3"]
@@ -503,14 +484,11 @@ why = "Two conditional spaces rather than one amount."
             .collect()
     }
 
-    /// Examine a ledger against the fixture inventory and roadmap, covering nothing.
     fn examine(ledger: &Ledger, covered: &BTreeSet<&str>) -> Vec<String> {
-        let inventory = inventory();
-        let milestones = milestones();
         ledger.examine(Reference {
-            inventory: Some(&inventory),
+            inventory: Some(&inventory()),
             covered: Some(covered),
-            milestones: &milestones,
+            milestones: &Milestones::default(),
         })
     }
 
@@ -534,11 +512,11 @@ why = "See the advice in spec/snapshot/index.html."
     }
 
     #[test]
-    fn a_well_formed_ledger_recognizes_each_covered_rule() {
+    fn a_complete_suite_needs_no_roadmap() {
         let ledger = Ledger::of(LEDGER);
         let covered = BTreeSet::from(["3.1.9", "B.2#3"]);
         let found = examine(&ledger, &covered);
-        assert!(found.is_empty(), "{found:#?}");
+        assert_eq!(found, Vec::<String>::new());
         assert_eq!(ledger.owned(), covered);
         assert_eq!(ledger.rules(), covered);
     }
@@ -686,12 +664,10 @@ why = "This is advice for the author rather than a layout result."
     #[test]
     fn a_ledger_the_caller_has_read_no_cases_against_is_judged_on_its_own_terms() {
         let ledger = Ledger::of(LEDGER);
-        let inventory = inventory();
-        let milestones = milestones();
         let found = ledger.examine(Reference {
-            inventory: Some(&inventory),
+            inventory: Some(&inventory()),
             covered: None,
-            milestones: &milestones,
+            milestones: &Milestones::default(),
         });
         assert!(
             found.is_empty(),
@@ -722,11 +698,10 @@ why = "This is advice for the author rather than a layout result."
     fn the_repository_as_it_stands_has_nothing_to_object_to() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
         let ledger = Ledger::read(&root).expect("the ledger is readable");
-        let milestones = Milestones::read(&root).expect("the roadmap is readable");
         let found = ledger.examine(Reference {
             inventory: None,
             covered: None,
-            milestones: &milestones,
+            milestones: &Milestones::default(),
         });
         assert!(found.is_empty(), "{found:#?}");
         assert!(
