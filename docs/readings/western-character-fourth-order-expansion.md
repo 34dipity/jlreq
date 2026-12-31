@@ -56,30 +56,22 @@ The answer is read at one coordinate, the one both sentences name, and `jis` lea
 
 ## Why
 
-**The question already existed and chose nothing.** `adjustment.expansion_order` has been a public enum with two variants since the policy space was written, and no line of any of the three engines read it.
-A caller could write `Style::default().expansion_order(ExpansionOrder::Implementation)`, have it accepted, have it reported back by `Style::answers`, and get an identical layout.
-That is a promise the library did not keep, and [`expansion-ladder-scope`](expansion-ladder-scope.md) recorded it as a defect in the derivation rather than a reading — which it was, for as long as the question was not addressed to a coordinate.
+A test that checks only the selected value of `adjustment.expansion_order` could pass even if the choice had no effect on the layout.
+The [coverage ledger](../rule-coverage.toml) links `E.2#11` to a pair of cases with the same input text and measure.
 
-**The coordinate was there the whole time.** §3.8.4 step (d)'s Note and §E.2 note 11 are the only two sentences in JLReq that discuss a residual, fourth-stage opportunity between two Western characters, and they are about each other: one says the processing system decides,
-the other says what deciding *yes* looks like.
-`docs/conformance-deferrals.toml` had already written that connection down — it is the argument its own `E.2#11` entry makes at length —
-and then drew the conclusion that no case could be authored, because "no question in `spec/derived/questions.tsv` is addressed to `E.2#11`".
-That was true as a statement about the derivation and false as a statement about the document.
-The same sentence appears in the `E.2#4` entry, and the answer there was to give the note's alternative a policy-selectable home rather than to leave it unimplemented; `spacing.inseparable_kind` is that home, and this is the same move at the neighboring note.
+In `E.2-note-11/two-western-characters/table-six-leaves-the-space-closed`, the first line contains `日AB日`.
+The first letter starts at 2000 units and advances by 1000 units.
+The second starts at 3000 units, so the gap is zero.
 
-**A `[[non-observable]]` classification and a policy question are not the same claim.** The classification says JLReq requires no distinguishable output.
-That is right, and it is precisely why this is a policy: where the document requires nothing, the answer belongs to the caller, and `docs/decisions/README.md`'s own rule is that the suite must then carry *both* readings rather than the one this project takes.
-A rule that requires no single output but permits two is not outside the suite; it is the reason the policy space exists.
+In `E.2-note-11/two-western-characters/fourth-order-opportunity-opens`, the first letter starts at 1834 units.
+The second starts at 3167 units.
+The advance of `A` stays at 1000 units.
+The gap increases to 333 units while the line width stays at 6000 units.
 
-**The default does not move.** Every published profile answers `jis`, which is the table's own captured cell, so no existing layout, case, golden or census request changes.
-The alternative is reachable only by asking for it by name.
+The [expansion rule](../../crates/jlreq-core/src/pipeline/adjustment.rs) keeps the choice local to the boundary between two Western characters.
+The [expansion ladder](expansion-ladder-scope.md) governs how the other sites share the remaining space.
 
 ## What would change it
 
-A revision of §3.8.4 that states whether step (d) opens the cl-27-against-cl-27 boundary,
-or a revision of §E.2 note 11 that withdraws the alternative or states a ceiling for it,
-settles this directly and makes the question a behavior rather than a policy.
-A Table 6 revision that fills the cell would do the same from the other side.
-
-If a later reading finds a *second* coordinate step (d)'s Note reaches — its wording is "whether inter-character spacing should be added equally", of which the Western-character space is given as an instance ("This includes…")
-rather than as the whole — then this answer widens to that coordinate too, and the census is where the two engines would be held to widening alike.
+Revisit the [decision](../decisions/western-character-fourth-order-expansion.md) if §3.8.4, Appendix E.2 note 11, or Table 6 specifies a single treatment of the cl-27 pair.
+If the note applies to another class pair, add a distinguishing input and compare the engines on both pairs.

@@ -11,9 +11,9 @@
 //! protocol and specification identifiers are pinned, inputs use pre-shaped clusters and UTF-8 byte ranges, and outputs expose only lines, placements and diagnostics.
 //! `just conform` runs the same requests through the Rust engine and checks each response by ID.
 //!
-//! `docs/conformance-deferrals.toml` classifies the subtraction's remainder.
+//! `docs/rule-coverage.toml` records the classification of each inventoried rule.
 //! The suite must cover every mechanically observable rule.
-//! The gate rejects a classification after a case covers the corresponding rule.
+//! Only cases for owned rules can count toward coverage.
 //! The Rust corpus reader remains available for historical fixtures.
 //!
 //! See `docs/design/conformance.md`, `docs/adr/0006` and `docs/adr/0013`.
@@ -23,7 +23,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::deferral::{self, LEDGER, Ledger, Milestones};
+use crate::deferral::{LEDGER, Ledger};
 use crate::shared::{self, Gate};
 
 #[cfg(kani)]
@@ -134,13 +134,32 @@ struct Suite {
     anchors: Option<BTreeSet<String>>,
     /// Units per ideographic em, read from the crate that declares it.
     units_per_em: Option<i64>,
-    /// The rules a later milestone covers, and which milestone that is.
-    deferrals: Ledger,
-    /// The milestones `ROADMAP.md` declares, which a deferral names one of.
-    milestones: Milestones,
+    /// The classifications of the rules in the inventory.
+    ledger: Ledger,
 }
 
 impl Suite {
+    #[cfg(test)]
+    fn with_evidence(ledger: Ledger, origins: documents::Origins) -> Self {
+        Self {
+            domains: domains::Domains::default(),
+            passage_violations: Vec::new(),
+            directory_exists: false,
+            files: Vec::new(),
+            protocol_cases: None,
+            limits: None,
+            origins,
+            protocol_schema: None,
+            document_schema: None,
+            schema: None,
+            rules: None,
+            questions: None,
+            anchors: None,
+            units_per_em: Some(720),
+            ledger,
+        }
+    }
+
     /// Read the suite and the two inventories it is checked against.
     fn read(root: &Path) -> io::Result<Self> {
         let directory = root.join(CASES_DIR);
@@ -164,8 +183,7 @@ impl Suite {
             questions: read_questions(&root.join(QUESTIONS_INVENTORY))?,
             anchors: read_inventory(&root.join(ANCHORS_INVENTORY), "address")?,
             units_per_em: units_per_em(root)?,
-            deferrals: Ledger::read(root)?,
-            milestones: Milestones::read(root)?,
+            ledger: Ledger::read(root)?,
         })
     }
 
@@ -220,11 +238,8 @@ impl Suite {
             self.document_schema.as_deref(),
             self.protocol_cases.is_some(),
         ));
-        violations.extend(self.deferrals.examine(deferral::Reference {
-            inventory: self.rules.as_ref(),
-            covered: Some(&self.covered(&cases)),
-            milestones: &self.milestones,
-        }));
+        let covered = self.covered(&cases);
+        violations.extend(self.ledger.check(self.rules.as_ref(), Some(&covered)));
         violations.extend(check_schema(self.schema.as_deref(), !self.files.is_empty()));
         let mut census = self.census(&cases);
         census.push(format!(
@@ -238,7 +253,6 @@ impl Suite {
     /// Every rule the suite covers today: the addresses the cases name, and the addresses the `covers` families credit.
     ///
     /// Without the inventory a family credits nothing, because a pattern names rules by being matched against them and there is nothing to match.
-    /// That is the same reading `coverage` takes, and it is what keeps a deferral from being called stale by a pattern nobody could resolve.
     fn covered<'a>(&'a self, cases: &'a [Case]) -> BTreeSet<&'a str> {
         match self.rules.as_ref() {
             Some(inventory) => declared_addresses(cases, inventory),
@@ -254,15 +268,10 @@ impl Suite {
         !self.directory_exists && cases.is_empty()
     }
 
-    /// Subtract the cases from the inventory, in both directions (ADR 0013).
+    /// Check every rule against the cases and every case against the inventory (ADR 0013).
     ///
-    /// The subtraction needs both operands, and until this milestone only one of them could go missing: the inventory.
-    /// Now that `spec/derived/rules.tsv` is generated, the other side can be the absent one, and it is treated the same way — the half that needs it does not run, the census says which half and over how many rules, and no sentence anywhere claims it held.
-    /// A gate that reported "every rule has a case" by subtracting from a suite that does not exist would be the false pass `xtask/src/lib.rs` says no gate may give; a gate that fails because a later milestone has not happened yet reports the schedule rather than the invariant.
-    /// Creating the directory turns the check on, whether or not a case is in it.
-    ///
-    /// What the subtraction leaves is *uncovered*, which is not the same thing as *not written yet*. `docs/conformance-deferrals.toml` is the difference: a rule named there is deferred to a milestone, is counted in the census, and is subtracted here, and a rule that is neither covered nor deferred fails.
-    /// That is the whole reason this gate can hold "every rule gets a conformance case" from the first case file rather than from the last milestone (`crate::deferral`).
+    /// An empty suite still has to cover the inventory.
+    /// The census reports a missing suite separately.
     fn coverage(&self, cases: &[Case]) -> Vec<String> {
         let Some(inventory) = self.rules.as_ref() else {
             if cases.is_empty() {
@@ -279,19 +288,16 @@ impl Suite {
         }
         let mut found = unresolved_addresses(cases, inventory, self.anchors.as_ref());
         let declared = declared_addresses(cases, inventory);
-        let accounted = self.deferrals.accounted();
+        let classified = self.ledger.classified();
         let uncovered: Vec<&str> = inventory
             .iter()
-            .filter(|rule| !declared.contains(rule.as_str()) && !accounted.contains(rule.as_str()))
+            .filter(|rule| !declared.contains(rule.as_str()) && !classified.contains(rule.as_str()))
             .map(String::as_str)
             .collect();
         if !uncovered.is_empty() {
             found.push(format!(
-                "{count} inventoried rule(s) have neither a conformance case, a deferral, \
-                 nor an evidence-bearing classification, \
-                 the first being {sample}; CONTRIBUTING.md makes a rule without a case \
-                 incomplete, and a rule a later milestone covers is declared in {LEDGER} \
-                 rather than left out (ADR 0013)",
+                "{count} inventoried rule(s) have neither a conformance case nor an \
+                 evidence-based classification in {LEDGER}, starting with {sample} (ADR 0013)",
                 count = uncovered.len(),
                 sample = sample_of(&uncovered)
             ));
@@ -313,7 +319,7 @@ impl Suite {
             .flat_map(Case::credited)
             .filter(|rule| inventory.contains(*rule))
             .collect();
-        let classified = self.deferrals.classified();
+        let classified = self.ledger.classified();
         let missing: Vec<&str> = inventory
             .iter()
             .map(String::as_str)
@@ -400,7 +406,7 @@ impl Suite {
                 },
             },
         ];
-        lines.push(self.deferrals.census(self.rules.as_ref()));
+        lines.push(self.ledger.census(self.rules.as_ref()));
         lines.extend(self.coverage_census(cases));
         lines
     }
@@ -423,16 +429,11 @@ impl Suite {
             return lines;
         }
         if let Some(inventory) = self.rules.as_ref() {
-            let (with_case, deferred, classified, neither) = split(
-                inventory,
-                &self.covered(cases),
-                &self.deferrals.rules(),
-                &self.deferrals.classified(),
-            );
+            let (with_case, classified, uncovered) =
+                split(inventory, &self.covered(cases), &self.ledger.classified());
             lines.push(format!(
                 "checked coverage: {with_case} of {total} inventoried rule(s) have a case, \
-                 {deferred} are deferred to a later milestone, {classified} are classified \
-                 editorial/non-observable, {neither} are none of these",
+                 {classified} have classifications, {uncovered} are uncovered",
                 total = inventory.len()
             ));
         }
@@ -723,23 +724,21 @@ fn optimal_search_census(cases: &[Case]) -> String {
     )
 }
 
-/// How the inventory divides into its four observable accounting states.
-///
-/// A rule that is both covered and deferred counts as covered here, because it is: the deferral is the thing that has gone stale, and `Ledger::examine` reports it as such rather than this line reporting the same fact as a second number.
+/// Count a rule with conflicting classifications only once.
+/// The ledger reports the conflict separately.
 fn split(
     inventory: &BTreeSet<String>,
     covered: &BTreeSet<&str>,
-    deferred: &BTreeSet<&str>,
     classified: &BTreeSet<&str>,
-) -> (usize, usize, usize, usize) {
-    let coverage = [covered, deferred, classified];
+) -> (usize, usize, usize) {
+    let coverage = [covered, classified];
     let count = |kind| {
         inventory
             .iter()
             .filter(|rule| coverage.iter().position(|set| set.contains(rule.as_str())) == kind)
             .count()
     };
-    (count(Some(0)), count(Some(1)), count(Some(2)), count(None))
+    (count(Some(0)), count(Some(1)), count(None))
 }
 
 /// One case, kept for the checks that span cases.
@@ -2405,7 +2404,7 @@ fn check_disagreements(disagreements: Option<&Json>) -> Vec<String> {
 
 /// Walk every value of a case, checking the two things the format states about numbers wherever they appear, and every `trims` array on the way.
 ///
-/// Shape-independent on purpose: a boundary expectation and a line expectation state their amounts the same way, so this holds for the kinds of case whose expectation shape a later milestone pins as much as for the composition case worked out today.
+/// Boundary and line expectations use the same representation for amounts.
 fn walk_amounts(
     value: &Json,
     at: &str,
@@ -3459,9 +3458,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Case, Json, Ledger, Milestones, REQUIRED_BY_SHAPE, RULES_INVENTORY, Reference, Suite,
-        accept_arguments, check_input, check_permitted, check_question, check_schema, check_trims,
-        check_widow_threshold, declared_addresses, declared_units_per_em, deferral, examine_file,
+        Case, Json, Ledger, REQUIRED_BY_SHAPE, RULES_INVENTORY, Reference, Suite, accept_arguments,
+        check_input, check_permitted, check_question, check_schema, check_trims,
+        check_widow_threshold, declared_addresses, declared_units_per_em, examine_file,
         examine_protocol_suite, frame_pairs, inventory_column, is_path, parse_address, unique_ids,
         unresolved_addresses,
     };
@@ -3744,26 +3743,12 @@ mod tests {
             .collect()
     }
 
-    /// A suite with nothing generated behind it and nothing deferred.
+    fn suite_with_ledger(ledger: Ledger) -> Suite {
+        Suite::with_evidence(ledger, super::documents::Origins::empty())
+    }
+
     fn bare_suite() -> Suite {
-        Suite {
-            domains: super::domains::Domains::default(),
-            passage_violations: Vec::new(),
-            directory_exists: false,
-            files: Vec::new(),
-            protocol_cases: None,
-            limits: None,
-            origins: super::documents::Origins::empty(),
-            protocol_schema: None,
-            document_schema: None,
-            schema: None,
-            rules: None,
-            questions: None,
-            anchors: None,
-            units_per_em: Some(720),
-            deferrals: Ledger::default(),
-            milestones: Milestones::default(),
-        }
+        suite_with_ledger(Ledger::default())
     }
 
     #[test]
@@ -3773,14 +3758,6 @@ mod tests {
             .origins
             .verify(std::iter::empty(), &mut problems);
         assert_eq!(problems, Vec::<String>::new());
-    }
-
-    /// A ledger deferring one rule of `inventory` to a milestone.
-    fn deferring(rule: &str, milestone: &str) -> Ledger {
-        Ledger::of(&format!(
-            "[[deferred]]\nrule = \"{rule}\"\nmilestone = \"{milestone}\"\n\
-             why = \"The fixture's reason.\"\n"
-        ))
     }
 
     /// The cases of one fixture file.
@@ -5300,61 +5277,59 @@ mod tests {
     }
 
     #[test]
-    fn a_deferred_rule_is_not_uncovered_and_is_counted_in_the_census() {
-        let mut suite = bare_suite();
+    fn a_classification_can_explain_a_missing_case() {
+        let mut suite = suite_with_ledger(Ledger::of(
+            r#"[[editorial]]
+rule = "B.1@cl-05,cl-05"
+why = "The advice in spec/snapshot/index.html concerns editing."
+[[non-observable]]
+rule = "B.1@cl-05,cl-19"
+why = "The choice in spec/snapshot/index.html has no visible effect."
+"#,
+        ));
         suite.rules = Some(inventory());
         suite.directory_exists = true;
-        suite.deferrals = Ledger::of(
-            "[[deferred]]\nrule = \"B.1@cl-05,cl-05\"\nmilestone = \"M2\"\nwhy = \"a\"\n\
-             [[deferred]]\nrule = \"B.1@cl-05,cl-19\"\nmilestone = \"M2\"\nwhy = \"b\"\n",
-        );
         let cases = cases_of(&file_with(MINIMAL));
-        assert!(
-            suite.coverage(&cases).is_empty(),
-            "every rule now has a case or a deferral: {found:#?}",
-            found = suite.coverage(&cases)
-        );
+        let found = suite.coverage(&cases);
+        assert!(found.is_empty(), "{found:#?}");
         let census = suite.census(&cases);
         assert!(
-            census.iter().any(
-                |line| line.contains("defers 2 of the 3 inventoried rule(s)")
-                    && line.contains("M2 2")
-            ),
-            "the debt is counted out loud on a green run: {census:#?}"
-        );
-        assert!(
-            census.iter().any(|line| line.contains(
-                "1 of 3 inventoried rule(s) have a case, 2 are deferred to a later \
-                 milestone, 0 are classified editorial/non-observable, 0 are none of these"
-            )),
+            census
+                .iter()
+                .any(|line| line.contains("2 have classifications, 0 are uncovered")),
             "{census:#?}"
         );
     }
 
     #[test]
-    fn a_rule_that_is_neither_covered_nor_deferred_fails_and_a_stale_deferral_does_too() {
-        let mut suite = bare_suite();
+    fn a_schedule_cannot_replace_a_case() {
+        let mut suite = suite_with_ledger(Ledger::of(
+            "[[deferred]]\nrule = \"B.1@cl-05,cl-05\"\nmilestone = \"M2\"\nwhy = \"Planned.\"\n",
+        ));
         suite.rules = Some(inventory());
         suite.directory_exists = true;
-        suite.deferrals = deferring("B.1@cl-05,cl-05", "M2");
         let cases = cases_of(&file_with(MINIMAL));
         let found = suite.coverage(&cases);
-        assert!(
-            found.iter().any(|message| message
-                .contains("1 inventoried rule(s) have neither a conformance case, a deferral")),
-            "deferring one of the two uncovered rules leaves the other uncovered: {found:#?}"
-        );
-        suite.deferrals = deferring("3.1.9", "M2");
-        let stale = suite.deferrals.examine(deferral::Reference {
-            inventory: suite.rules.as_ref(),
-            covered: Some(&suite.covered(&cases)),
-            milestones: &suite.milestones,
-        });
+        assert!(found.iter().any(|message| {
+            message.contains("2 inventoried rule(s) have neither a conformance case")
+        }));
+    }
+
+    #[test]
+    fn a_case_contradicts_editorial_guidance_in_the_suite() {
+        let mut suite = suite_with_ledger(Ledger::of(
+            "[[editorial]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n",
+        ));
+        suite.rules = Some(inventory());
+        suite
+            .files
+            .push(("cases/3.1.9.json".to_owned(), file_with(MINIMAL)));
+        let (_, stale) = suite.examine();
         assert!(
             stale
                 .iter()
-                .any(|message| message.contains("already covers it")),
-            "and deferring a rule the suite covers is stale rather than harmless: {stale:#?}"
+                .any(|message| message.contains("already observes it")),
+            "{stale:#?}"
         );
     }
 
@@ -5588,8 +5563,8 @@ mod tests {
         assert!(
             census
                 .iter()
-                .any(|line| line.contains("rule(s) to a later milestone: ")),
-            "the deferral census is printed on every run, green or not: {census:#?}"
+                .any(|line| line.contains(" owned, ") && line.contains(" editorial, ")),
+            "{census:#?}"
         );
         assert!(
             census.iter().any(

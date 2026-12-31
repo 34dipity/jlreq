@@ -808,18 +808,18 @@ The [engine inventory](../generated/engines.md) lists the stages and milestones.
 
 ## Coverage and release status
 
-The coverage gate requires every mechanically observable inventoried rule to have a non-empty case.
-The [rule ledger](../conformance-deferrals.toml) uses addresses from [the inventory](../../spec/derived/rules.tsv) in `rule` and gives the reason for each entry in `why`.
-The `rules` array of each [paragraph case](../../crates/jlreq-conformance/suite.ndjson) identifies the rules it exercises directly.
-Other examples and Rust tests in `why` help readers compare the results.
-They leave the coverage count unchanged.
+Run `just conform` to compare the [rule inventory](../../spec/derived/rules.tsv), the [coverage ledger](../rule-coverage.toml), and the [paragraph cases](../../crates/jlreq-conformance/suite.ndjson).
+Give each inventory address one ledger entry.
+Use `rule` for the address and `why` for the evidence.
 
-The `milestone` key in each `owned` or `deferred` entry links the rule to a [milestone](../../ROADMAP.md).
-An `editorial` or `non-observable` entry must cite [the original text](../../spec/snapshot/index.html) in `why`.
-The version history preserves the names that earlier implementations used.
+Use `[[owned]]` for a rule with a layout result the protocol can observe.
+At least one nonempty case must list the rule in its `rules` array.
+References to other examples and Rust tests in `why` help readers compare results without changing the coverage count.
 
-Editorial guidance and statements no layout result can observe carry explicit `editorial` or `non-observable` classifications with evidence; empty cases never count as coverage.
-The sample engine runs in a separate process and receives the full suite from the runner.
+Use `[[editorial]]` for a choice the editor makes before layout and `[[non-observable]]` for a distinction the protocol can't express.
+Cite [the specification](../../spec/snapshot/index.html) in `why` for either classification.
+Run `just facts` to check file paths in the explanations.
+The runner sends the suite to the sample engine in a separate process.
 
 Run `just census-haskell <kind>` to compare one group of generated requests with the Rust sample engine.
 The comparator matches answers by request ID and ignores JSON object key order.

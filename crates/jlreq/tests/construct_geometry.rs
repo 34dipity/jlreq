@@ -15,7 +15,8 @@
 //! - **A warichu is set at half the paragraph's size.** JLReq §3.4 sets a 割注 in characters smaller than the text around it, two lanes inside the space one line takes, and the composer reserves exactly one em for the pair.
 //!   The facade handed it full-em clusters, so the pair was two em in that one.
 //!
-//! A run *widening* its line is not a defect and never was: §3.2.5 asks for solid setting and centering and nothing narrower, and `docs/conformance-deferrals.toml` records the widening as owned behavior.
+//! JLReq §3.2.5 calls for solid setting and centering, so a run can widen its line.
+//! The cases in `docs/rule-coverage.toml` check the group and its punctuation boundaries.
 //! Getting two digits into one em is a matter of their half-width forms, which is shaping, which ADR 0001 and ADR 0002 place with the caller.
 //!
 //! # About the fixture
@@ -144,6 +145,12 @@ fn a_tate_chu_yoko_run_is_centered_in_its_line_at_every_member_count()
             })
             .collect();
         ensure_eq!(cells.len(), count, "{members} member(s)");
+        ensure!(
+            cells
+                .iter()
+                .zip(cells.iter().skip(1))
+                .all(|(left, right)| left.1 == right.0)
+        );
 
         let surplus = extent - run;
         let expected = (

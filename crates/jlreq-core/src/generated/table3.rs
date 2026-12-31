@@ -5,7 +5,7 @@
 //! Table 3, JLReq's own reduction-priority reading (Appendix D).
 //!
 //! Source: `spec/captured/table3.en.tsv` (`9592160f8ee04ab64cc49dc71264304e3afc8751ebaab3a680059aac496c1803`).
-//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`674af5238714824a70cd84e296c6ff0f9ce448d350064715260e32c6c72025d7`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`6b2f873c0dd16f38171ee8c5fcded64175c9b772a12d1942e0c8bf9ae5fbf00b`).
 //! JLReq 2020-08-11; 841 entries.
 
 use crate::generated::{RawRangedCell, em};

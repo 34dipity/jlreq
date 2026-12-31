@@ -4,7 +4,8 @@
 
 //! The protocol half of the sample engine: a request in, a `Paragraph` out, a `Layout` back to JSON.
 //!
-//! Three targets declare this file as a module of their own with `#[path]`, because `jlreq-conformance` is a binary-only product ([ROADMAP](../../../ROADMAP.md)) and a library target to share it through would publish it as API.
+//! The [crate manifest](../../Cargo.toml) declares two binaries and no library.
+//! Three targets include the protocol with `#[path]` to keep the parser private.
 //! The sample engine answers requests with it.
 //! `tests/suite_soundness.rs` composes each published paragraph and checks its layout with `jlreq_core::verify`.
 //! `tests/behavior_lock.rs` uses the same parser for paragraphs and runs the sample engine for documents.

@@ -631,8 +631,7 @@ fn ledger() -> BTreeSet<String> {
         "crates/jlreq-conformance/tests/builtin_protocol.rs",
         "docs/design/document-cases.tsv",
         "xtask/src/conform/documents.rs",
-        "docs/conformance-deferrals.toml",
-        "ROADMAP.md",
+        crate::deferral::LEDGER,
         "xtask/src/conform.rs",
         "xtask/src/deferral.rs",
     ] {
@@ -1360,7 +1359,7 @@ mod tests {
             "crates/jlreq-conformance/tests/builtin_protocol.rs",
             "docs/design/document-cases.tsv",
             "xtask/src/conform/documents.rs",
-            "docs/conformance-deferrals.toml",
+            "docs/rule-coverage.toml",
             "xtask/src/classes.rs",
             "xtask/src/attest.rs",
             "xtask/src/api/contract.rs",
@@ -1370,6 +1369,7 @@ mod tests {
             "xtask/src/generate.rs",
             "xtask/src/inventory.rs",
         ];
+        assert!(!entries.contains_key("ROADMAP.md"));
         unrecorded.retain(|path| !entries.contains_key(*path));
         assert_eq!(
             unrecorded, [""; 0],

@@ -18,4 +18,4 @@
 # The release controls the gates read.
 # Relaxing one is a review, never an edit in passing.
 /docs/public-api.toml @34dipity
-/docs/conformance-deferrals.toml @34dipity
+/docs/rule-coverage.toml @34dipity

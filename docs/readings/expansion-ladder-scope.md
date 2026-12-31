@@ -6,10 +6,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Reading: which coordinates §3.8.4's ladder asks its ceiling at, and which its fourth step re-levels
 
-- Applies to: the expansion ladder in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), and the same ladder in [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml)
-- Standing: `Unstated`
-- JLReq: §3.8.4, §E.1, §E.2, ADR-0021
-- Observed by: `just census expansion` (3,174 requests), both silences below
+The [expansion rules](../../crates/jlreq-core/src/pipeline/adjustment.rs) follow the reading of §3.8.4, Appendix E.1, and Appendix E.2.
+JLReq leaves two aspects of the ladder unstated.
+Use `just census expansion` to compare the results with the [OCaml reference engine](../../engines/ocaml/lib/pipeline.ml).
 
 ## The silence
 
@@ -45,9 +44,9 @@ Every other site the earlier steps opened is included, with no ceiling applied a
 Asking a `third-em` cap at a coordinate whose cell is not the Japanese–Latin half em is asking it of a number that came from somewhere else.
 The two coordinates the ceiling is asked at are the two the Note's own example — an ideographic character against a Western character — actually names in both renderings; the other four Japanese-side and Latin-side classes appear only in the step's own enumeration, which is a statement of *which boundaries expand*, not of which of them the style question governs.
 
-**The census is what makes the difference observable at all.** Every `expansion` line the census emits carries three interior boundaries, because a line with one boundary cannot tell a stage or a ceiling apart from "hand the whole shortfall to the only site that will take it" — which is the shape all six of the built-in suite's expansion cases have.
-The scope of the ceiling is invisible in the hundred-and-nineteen cases and visible in 3,174 synthetic ones.
-So is step (d)'s exclusion: it needs a line carrying both a word space and a stage-two or stage-three boundary, with a shortfall large enough that the fourth step runs at all.
+The [expansion census](../generated/conformance-summary.md) uses lines with three interior boundaries.
+A line that combines a word space with a second or third stage site exposes which sites accept surplus in the fourth step.
+The line must leave enough space for the fourth step to run.
 
 **A word space is already at its own maximum when step (a) finishes.** §3.8.4's first step opens a Western word space up to a half em, which is the whole of what that site is permitted.
 Handing it more in the fourth step under the heading of "equalize" would take it past the amount step (a) itself capped it at, and the fourth step states no ceiling to re-impose one.
@@ -56,28 +55,18 @@ Where Table 6's own cl-26 row makes the boundary residual, the site is in the fo
 
 ## What would change it
 
-A revision of §3.8.4 that states the ceiling's scope — either "at every coordinate named in step (b)" or a narrower list — settles the first reading directly, and a `scope` column in `spec/derived/questions.tsv` is the mechanical form that would carry it to both engines at once.
-A revision of §E.1's fourth-step sentence that names the sites rather than the steps settles the second.
+A revision of §3.8.4 that names every class pair subject to the ceiling would settle the first question.
+A list of the sites eligible for the fourth step in Appendix E.1 would settle the second.
 
-Two neighboring questions were checked against the same census and found **not** to be policies of this kind, and are recorded here so that a later reader does not re-derive them:
+## Related cases
 
-- §E.1 states that the `1/4–1/2` cells "shall not be expanded" when Table 5 is adopted as the reduction method.
-  No engine implemented it, and this record proposed adding a pair to `spec/derived/questions.tsv`'s own `excludes` column.
-  **That was the wrong shape and it is now implemented as what it is.** A `shall not` is behavior: nothing chooses between two readings of it, and what chooses is `adjustment.reduction_table`, one step earlier and for its own reasons.
-  So it is a cap on the ceiling rather than a row of `questions.tsv`, and it is applied to the *resolved* ceiling — after §3.8.4 step (b)'s Japanese/Latin choice has had its say, because that choice **replaces** the table's own ceiling rather than narrowing it.
-  Two sentences constrain the same boundary and the stricter one wins; a cap on the table value alone is silently ignored at exactly the nine coordinates step (b) names, which is how the first attempt was caught.
-  `E/quarter-em-expansion-expands-under-table-3` and `E/quarter-em-expansion-is-withheld-under-table-5` publish the pair, and the census,
-  as it stood, agreed across all three engines at every request.
+Appendix E.1 prohibits expanding cells marked `1/4–1/2` under Table 5.
+The [expansion code](../../crates/jlreq-core/src/pipeline/adjustment.rs) applies the cap after the policy for Japanese and Latin text sets the ceiling.
+Applying the cap first would let a later replacement of the ceiling cancel it.
+A site with no remaining capacity contributes no space in the fourth step.
 
-  It turned up a second thing the three engines had never had to agree about, because no
-  ceiling was ever reached at a staged cell before: whether §E.1's fourth step levels its
-  residue over a boundary whose own ceiling is already reached. It does not — the step
-  equalizes "the spacing of 1st, 2nd, 3rd and 4th steps", over the sites those steps
-  *opened*, and a site that opened to a ceiling it already stands at was not opened.
-  Leveling over it would put back exactly the quarter em the Table 5 sentence says shall not
-  be expanded.
-- `adjustment.expansion_order` selected nothing, and this record said so: its `implementation` answer rests on §3.8.4 step (d)'s Note, whose only coordinate is cl-27 against cl-27, which `docs/conformance-deferrals.toml` classified `[[non-observable]]`,
-  and all three engines answered the same layout either way.
-  **That was a defect and it is fixed.** The classification was right that JLReq requires no single output there and wrong to conclude that no case could be written: where the document requires nothing and permits two readings, the answer is the caller's, and the suite must carry both.
-  §E.2 note 11 states the alternative in its own sentence — a fourth order opportunity, expanded proportionally to the character size, between two consecutive Western characters — and the question needed no new row, only to be addressed to that coordinate.
-  [western-character-fourth-order-expansion](western-character-fourth-order-expansion.md) is the reading, and `E.2#11` is now an owned rule with a published pair of cases.
+Compare `E.1/quarter-em-expansion-expands-under-table-3` and `E.1/quarter-em-expansion-is-withheld-under-table-5` in the [suite](../../crates/jlreq-conformance/suite.ndjson).
+The second cluster starts at 1625 units under Table 3 and 2000 units under Table 5.
+
+For consecutive Western characters, the [coverage ledger](../rule-coverage.toml) records two cases for `E.2#11`.
+The [reading of the fourth step](western-character-fourth-order-expansion.md) explains how `adjustment.expansion_order` selects between them.

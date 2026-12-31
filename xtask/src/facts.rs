@@ -33,8 +33,8 @@ const POLICY_QUESTIONS: &str = "spec/derived/questions.tsv";
 /// The derived inventory of the rules JLReq states.
 const RULE_INVENTORY: &str = "spec/derived/rules.tsv";
 
-/// The ledger that classifies every inventoried rule the suite does not name.
-const RULE_LEDGER: &str = "docs/conformance-deferrals.toml";
+/// The coverage ledger for the rule inventory.
+const RULE_LEDGER: &str = crate::deferral::LEDGER;
 
 /// The generated census summary, which is the one record of the census kinds and their counts.
 pub(crate) const CENSUS_SUMMARY: &str = "docs/generated/conformance-summary.md";
@@ -1677,7 +1677,7 @@ fn backticked_spans(line: &str) -> Vec<&str> {
     spans
 }
 
-/// Require every path that a source comment, a build file, a design document, or an ADR still in force names to exist.
+/// Check the paths in source comments, build files, the coverage ledger, design documents and ADRs still in force.
 ///
 /// `read` reads one tracked file, and `ignored` answers which of the paths it is given git ignores; both are the checkout's in the gate and a fixture's in a test.
 /// A path git ignores — `spec/upstream/`, where a developer drops the PDFs — names something that is outside the tree by design, and is passed over.
@@ -1695,10 +1695,13 @@ fn held_path_violations(
                 .iter()
                 .any(|directory| relative.starts_with(directory)),
             Kind::Source => relative != THIS_FILE,
-            Kind::Data => matches!(
-                relative.rsplit('/').next(),
-                Some("Justfile" | "dune" | "dune-project")
-            ),
+            Kind::Data => {
+                relative == RULE_LEDGER
+                    || matches!(
+                        relative.rsplit('/').next(),
+                        Some("Justfile" | "dune" | "dune-project")
+                    )
+            },
         };
         if !held {
             continue;
@@ -2197,7 +2200,7 @@ mod tests {
         }
         let ledger = "# a header\n[[owned]]\nwhy = \"the twenty-two derived settings\"\n";
         assert_eq!(
-            read_prose("docs/conformance-deferrals.toml", ledger),
+            read_prose("docs/rule-coverage.toml", ledger),
             (Kind::Data, ledger.to_owned()),
             "a ledger's `why` is what the ledger states"
         );
@@ -2456,6 +2459,25 @@ mod tests {
     }
 
     #[test]
+    fn ledger_reasons_cite_tracked_files() {
+        let (tracked, read) = fixture_checkout(&[
+            (
+                RULE_LEDGER,
+                "[[owned]]\nrule = \"3.1.3\"\nwhy = \"See `crates/site/src/lib.rs` and `crates/site/src/removed.rs`.\"\n",
+            ),
+            ("crates/site/src/lib.rs", ""),
+        ]);
+        let report = held_path_violations(&tracked, read, |_| Ok(BTreeSet::new()))
+            .expect("the fixture is text");
+        assert_eq!(report.violations.len(), 1);
+        assert!(report.violations.iter().all(|message| {
+            message.starts_with(&format!(
+                "{RULE_LEDGER}:3: names `crates/site/src/removed.rs`"
+            ))
+        }));
+    }
+
+    #[test]
     fn a_path_in_a_build_file_is_held_to_the_tree() {
         let (tracked, read) = fixture_checkout(&[
             ("Justfile", "note := '\n# `docs/gone.toml`\n'\n"),
@@ -2698,7 +2720,7 @@ mod tests {
             .map(String::as_str)
             .collect();
         let expected = [
-            "docs/conformance-deferrals.toml:2: says `4` where `the {questions} inventoried settings` states policy questions; spec/derived/questions.tsv states three",
+            "docs/rule-coverage.toml:2: says `4` where `the {questions} inventoried settings` states policy questions; spec/derived/questions.tsv states three",
             "engines/ocaml/README.md:1: says `english` where `this engine reads the {locale.this} ones` states the transcription the OCaml engine reads; engines/ocaml/lib/specdata/dune states ja",
             "xtask/src/a.rs:1: says `4` where `among the {questions} questions` states policy questions; spec/derived/questions.tsv states three",
             "engines/ocaml/README.md:3: restates a milestone table; docs/generated/engines.md is written from each engine's .ids files and held to them, so link it instead",
@@ -2723,7 +2745,7 @@ mod tests {
                 inspection.paths.documents,
                 inspection.paths.named
             ),
-            (3, 1, 10, 8),
+            (3, 1, 11, 8),
             "the generated file's milestone table is not read for a restatement, and is not a census table either; the ADR names two paths and each generated table names its source"
         );
     }

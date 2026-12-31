@@ -4,30 +4,31 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Require a declared group to prohibit a jukugo break
+# Require evidence of one jukugo ruby group before refusing a break
 
 ## Context
 
 Appendix C.2 note 8 distinguishes one base and its reading from consecutive groups.
-A caller can omit a group identifier.
+Some representations use optional group identifiers.
 
 ## Decision
 
-Refuse the boundary on group identity only if both occurrences have the same declared `GroupId`.
-Treat two absent identifiers and one absent identifier as insufficient evidence of a shared unit.
+Refuse a break on the basis of group identity only when both occurrences belong to the same declared group.
+A pair of missing identifiers or a single missing identifier leaves the boundary open to other break rules.
 
 ## Alternatives
 
-Comparing optional values directly would make two missing identifiers a single indivisible group.
+Direct equality of optional values would treat two missing identifiers as a single indivisible group.
 
 ## Consequences
 
-An unknown group leaves the opportunity open under the note.
-Other restrictions can still prevent the break.
+The Rust API uses paired base and annotation ranges.
+Each run keeps its base text together and identifies the reading that travels with it.
+Other restrictions can still prevent a break between runs.
 
 ## Confirmation
 
-Compare equal, different, absent, and mixed identifiers.
-Revisit the rule if the caller can identify base and reading roles directly.
+Compare equal, different, absent, and mixed identifiers in representations that use them.
+For the Rust API, compare a break inside a base range with one at the boundary between runs.
 
 [Full reading](../readings/jukugo-ruby-unset-group.md)
