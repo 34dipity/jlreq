@@ -238,13 +238,13 @@ target/release/jlreq-conformance run target/release/jlreq-sample-engine
 Run `just mutation-setup` to install the pinned njutest revision and Rust 1.99.1 with `llvm-tools-preview`.
 The runner looks for intermediate files in `deps`.
 Cargo 1.100.1 places the files elsewhere, so the runner can report zero candidates.
-Only mutation testing uses Rust 1.99.1.
+The setup recipe builds the runner with the project toolchain.
+The runner uses Rust 1.99.1 to compile the products for mutation testing.
 
 Run `just mutants-smoke BASE` for changed files and `just mutants` for all Rust products.
-The first command can select no files when only documentation changes.
+The smoke test can select no files when only documentation changes.
 Each full run and every shard of a full run must have a nonempty catalog for the selected package.
 The check reads `reports/mutation/RUN_ID/catalog-v1.json` from the same run.
-
 
 Use the manual **Mutants** workflow to run the complete set in shards.
 A timeout or execution error leaves the result unresolved.
