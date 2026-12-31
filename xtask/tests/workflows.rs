@@ -697,3 +697,11 @@ fn binary_archives_use_the_workspace_version() {
     assert!(source.contains("sha256sum --binary"));
     assert!(source.contains("shasum -a 256 --binary"));
 }
+
+#[test]
+fn crate_checksums_use_the_workspace_version() {
+    let source = read("scripts/verify-crates.sh").expect("the crate script is readable");
+    assert!(source.contains("cargo pkgid --locked -p xtask"));
+    assert!(source.contains("version=${package_id##*#}\nversion=${version##*@}"));
+    assert!(source.contains("jlreq-${version}-crates.sha256"));
+}
