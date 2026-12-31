@@ -540,7 +540,7 @@ fn release_packaging_waits_for_every_gate() {
         .map(workflow::Job::name)
         .filter(|name| !after_acceptance(name))
         .collect();
-    for gate in ["gates", "kani", "mutants"] {
+    for gate in ["gates", "coverage", "kani", "mutants"] {
         assert!(gates.contains(gate), "{gate}");
     }
     for job in jobs {
@@ -548,6 +548,12 @@ fn release_packaging_waits_for_every_gate() {
         let condition = job.condition();
         let (dependencies, selected) = match job.name() {
             "gates" => (BTreeSet::new(), Some("inputs.recipes != 'kani'")),
+            "coverage" => (
+                BTreeSet::from(["gates"]),
+                Some(
+                    "inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' coverage ')",
+                ),
+            ),
             "kani" => (
                 BTreeSet::new(),
                 Some("inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' kani ')"),
@@ -574,6 +580,9 @@ fn a_failed_fuzz_run_keeps_the_input_that_failed() {
             .iter()
             .filter(|job| job.name() == name)
             .flat_map(|job| job.using("actions/upload-artifact@"))
+            .filter(|step| {
+                step.value("path").as_deref() != Some("target/llvm-cov-target/readers-*.profraw")
+            })
             .map(|step| (step.value("if"), step.value("path")))
             .collect();
         let expected = ["failure()", "fuzz/artifacts/"].map(|value| Some(value.to_owned()));

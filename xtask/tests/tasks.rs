@@ -71,8 +71,8 @@ const CALL_MUTANTS: &str = "uses: ./.github/workflows/mutants.yml";
 
 /// The script that runs the recipes of one matrix row and refuses a changed tree.
 ///
-/// It leaves `kani` to the jobs that install the verifier.
-const RUN_GATES: &str = "for recipe in $RECIPES; do\nif [ \"$recipe\" != kani ]; then\nopam exec -- just \"$recipe\"\nfi\ndone\ngit diff --exit-code";
+/// Kani and reader coverage have separate steps.
+const RUN_GATES: &str = "for recipe in $RECIPES; do\nif [ \"$recipe\" != kani ] && [ \"$recipe\" != coverage ]; then\nopam exec -- just \"$recipe\"\nfi\ndone\ngit diff --exit-code";
 
 /// The script that proves one part of the Kani harnesses, with less memory than the runner has.
 const PROVE_PART: &str = "ulimit -v 14680064\njust kani \"$PART/$PARTS\"\ngit diff --exit-code";
@@ -432,6 +432,31 @@ fn the_release_workflow_runs_every_local_gate() {
     let release = recipes.get("release-check").expect("release-check exists");
     let steps = ["_clean-tree", "local-check", "release-candidate"];
     assert_eq!(release.runs(), steps);
+}
+
+#[test]
+fn the_reader_matrix_adds_the_remaining_parts_only_for_coverage() {
+    let source = read(RELEASE_CHECK).expect("release workflow");
+    let source = source.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert_eq!(
+        source.matches("reader: [1]").count(),
+        1,
+        "one reader matrix"
+    );
+    let (matrix, rest) = source
+        .split_once("reader: [1]\n")
+        .expect("start at the first reader part");
+    assert!(matrix.contains("\"coverage\","));
+    let (condition, rows) = rest.split_once("&& '[\n").expect("extra reader jobs");
+    let expected = "include: >-\n${{ fromJSON((inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' coverage '))";
+    assert_eq!(condition.trim(), expected);
+    let (parts, _) = rows
+        .split_once("]' || '[]') }}")
+        .expect("no readers for unrelated input");
+    let names = (2..=12)
+        .map(|part| format!(r#"{{"recipes":"coverage","reader":{part}}}"#))
+        .collect::<Vec<_>>();
+    assert_eq!(parts.trim(), names.join(",\n"));
 }
 
 #[test]
