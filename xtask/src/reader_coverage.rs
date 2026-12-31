@@ -200,4 +200,63 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn all_parts_reconstruct_the_sorted_inventory_once() {
+        let names = (1..=138)
+            .map(|n| format!("test_{n:03}"))
+            .collect::<Vec<_>>();
+        let names = names.iter().map(String::as_str).collect::<Vec<_>>();
+        for total in [1, 2, 3, 12, 137, 138] {
+            let mut union = Vec::new();
+            for part in 1..=total {
+                let selected = super::selection(&names, part, total).expect("a nonempty part");
+                let expected = names
+                    .iter()
+                    .copied()
+                    .zip((1..=total).cycle())
+                    .filter_map(|(name, index)| (part == index).then_some(name))
+                    .collect::<Vec<_>>();
+                assert_eq!(selected, expected);
+                union.extend(selected);
+            }
+            union.sort_unstable();
+            assert_eq!(union, names);
+        }
+        for (part, total) in [(0, 12), (1, 0), (13, 12), (1, 139)] {
+            super::selection(&names, part, total).expect_err("empty or invalid part");
+        }
+    }
+
+    #[test]
+    fn the_combined_report_requires_a_fresh_profile_for_each_part() {
+        let scratch = crate::write::Scratch::empty("reader-profiles").expect("fixture");
+        let source = scratch.path().join("source");
+        let target = scratch.path().join("report");
+        crate::write::directory(&target).expect("fixture");
+        let names = ["a", "b", "c"];
+        let first = super::profile(1, 2, &["a", "c"]);
+        let second = super::profile(2, 2, &["b"]);
+        let combine = |inventory: &[&str]| super::combine(inventory, 2, &source, &target);
+
+        crate::write::file(&source.join(&first), b"first").expect("fixture");
+        combine(&names).expect_err("missing part");
+        crate::write::file(&source.join(&second), b"").expect("fixture");
+        combine(&names).expect_err("empty part");
+        crate::write::file(&source.join(&second), b"second").expect("fixture");
+        combine(&["a", "d", "e"]).expect_err("part for different tests");
+        assert_eq!(std::fs::read_dir(&target).expect("empty report").count(), 0);
+        combine(&names).expect("fixture");
+        combine(&names).expect_err("stale report");
+        assert_eq!(
+            std::fs::read(target.join(&first)).expect("combined profile"),
+            b"first"
+        );
+        assert_eq!(
+            std::fs::read(target.join(&second)).expect("combined profile"),
+            b"second"
+        );
+        crate::write::file(&source.join("extra.profraw"), b"surplus").expect("fixture");
+        super::combine(&names, 2, &source, scratch.path()).expect_err("extra profile");
+    }
 }
