@@ -1,111 +1,18 @@
 # Changelog
 
-All notable user-facing changes are documented here.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-Detailed pre-release development chronology is archived in [DEVELOPMENT-HISTORY.md](DEVELOPMENT-HISTORY.md).
+The changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-These are the completed 0.1.0 release-candidate notes.
-The publication date is deliberately unset.
-No crate upload, tag, or GitHub Release has occurred.
+Version 0.1.0 introduces two Rust libraries and a command-line tool.
+Use the [source checkout](docs/guide.md#work-from-source) until publication.
 
 ### Added
 
-- Three census kinds, so that the census sees the classes of difference the engines were once found to differ in only by hand, and `engines/census-all.sh` requires all fourteen kinds and at least 328,013 requests.
-  `magnitude` sets every ordered class pair at the edges of the integer contract — a line at the largest measure exactly and one unit past it, the pair's own positions past the largest number a response holds, the pair at the largest em every amount JLReq states is whole in and at an odd one as large, at an em of one unit, on the largest measure and on a measure of one unit, under the largest widow minimum — and adds the paragraphs of the most lines, the widest clusters and a block axis past the edge, a warichu's sublines and emphasis dots that tell an exact block origin from a clamped one, and annotations beside a base past the edge that tell an exact inline position from a clamped one; the 2,400-line paragraph two engines once set on one line is among them.
-  `construct-breaks` states each of the allowed, mandatory and discretionary break kinds between every ordered class pair set inside every construct — a tate-chu-yoko run, a formula, a warichu, each kind of ruby inside a run and between runs, a jidori, a script, a reference mark, emphasis dots, and a construct nested in another — at every kinsoku level, the breaks a formula answers beside a math symbol or operator, and the direct adjacency of those two token classes; no census had stated a break inside a construct before, which is how the Racket engine composed every request [construct-break-refusal](docs/decisions/construct-break-refusal.md) refuses, and no census had reached the token-to-token spacing [formula-math-token-adjacency](docs/decisions/formula-math-token-adjacency.md) settles.
-  `relaxation` is the scripts the relaxation sweeps of [line-break-relaxation-reach](docs/decisions/line-break-relaxation-reach.md) were run with, made a census every run asks: sixty-five characters and constructs §C.3's lists reach, beside each other at every level under both mechanisms and every answer a side makes relevant, the identical pairs of clusters, and every side at a warichu's brackets.
-  The kinds found three things the decisions had left unstated or stated loosely, which the pages below now state precisely enough to correct an engine from, and each engine is corrected from them under "Fixed".
-  Every census row of the summary, and of each engine's README, records zero differences among the three engines.
-- The published suite carries `kinsoku.relaxation_mechanism`'s two answers at the boundary before a prolonged sound mark as well as after the iteration mark.
-  `C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify` and `C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/matrix` set `日№ー`, three full-em characters offered a break after `日` and after `№` on a measure of two ems: `日` / `№ー` under `reclassify`, which asks Table 2 at `(cl-12, cl-16)`, and `日№` / `ー` under `matrix`, which lifts the prohibition beside the mark.
-  Both join milestone M3 of both reference engines, which answer them already, and the suite grows from 139 cases to 141; [policy-answers-without-a-case](docs/decisions/policy-answers-without-a-case.md) no longer lists `№ー` as an input the suite does not carry.
-  The conformance half of the behavior lock gains the two cases as two new items; no item of either half moved.
+`jlreq` lays out Japanese and mixed-script UTF-8 text using fonts you provide.
+It returns glyphs in visual order, physical coordinates, source ranges, and the font resources for drawing.
+Use Rust 1.88 or later and enable `system-fonts` for optional font discovery.
 
-- The conformance protocol answers a request that states a break strictly inside an indivisible construct with a `refusal` response, `{"refusal": {"code": "input.break-inside-construct", "range": [o, o]}}`, in place of a layout, where the sample engine used to exit with status 2 and end the run.
-  `o` is the least offset among the refused breaks, and the refusal is given only after every other check of the request, so a request that is invalid in any other way still ends the run.
-  `protocol.schema.json` gains the `refusal` definition with a one-code vocabulary, the runner validates it, and [conformance](docs/design/conformance.md) states it under "Response model".
-  The protocol version is unchanged: every request an engine answered before is answered as before, and the requests the refusal answers could never appear in a suite or a census, because the engine's exit ended the run.
-
-- Pages and columns.
-  `jlreq_core::flow` cuts a run of composed lines into regions along the block axis and `jlreq::TextLayout::flow` does it in the facade's own units, so a consumer paginates without writing a search.
-  A region is a bounded piece of the block axis and nothing more — where the regions go, side by side or one after another, is the consumer's,
-  which makes columns and pages one feature.
-  The plan states the extent a region offers, the extents of any leading regions that differ, the gap between two lines of one region, how few lines of a paragraph may be left at a foot or a head, and a cap on the region count;
-  `TextLayout::flow_breaking_before` states where a 改ページ falls.
-  What a plan cannot do is reported rather than dropped: `layout.region-overfull` for a line taller than its region,
-  `layout.regions-exhausted` with `Flow::placed` for a cap that ran out.
-
-  This resolves ADR 0027's pagination exclusion, whose own sentence — that the line metadata
-  was "deliberately sufficient for a consumer to implement column flow by re-laying per
-  region" — was true of the scan and false of the choice. An orphan at the foot of one region
-  and a widow at the head of the next are avoidable only by leaving an **earlier** region
-  short, which is a search over the whole run and not a fill.
-
-  [ADR 0034](docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) publishes the
-  cost function in full and records the thing the exclusion did not say: JLReq states nothing
-  it could be derived from, because §2 (the 基本版面) and §4 (headings, notes, illustrations,
-  tables) are out of this library's scope. The reference engines therefore do **not**
-  implement it and the conformance protocol does not carry it — three transcriptions of one
-  invented function agreeing would look exactly like the three-engine agreement that is
-  evidence everywhere else here, which makes it worse than no check. What holds the block
-  axis instead is stated: `jlreq_core::verify::inspect_flow` checks every structural claim a
-  caller may make about a `Flow`, an exhaustive oracle written from that ADR rather than from
-  the implementation re-derives the optimum over every arrangement of runs up to nine lines,
-  and a seventh fuzz target flows arbitrary runs under arbitrary plans.
-- Three test files added this cycle could not survive packaging, and `just package` is what said so.
-  `scripts/verify-crates.sh` extracts each `.crate` archive and runs its whole suite, and a published crate carries its own tests and nothing above its own root: two tests read `docs/error-codes.md` and `spec/derived/*.tsv` from the workspace, and one `#[path]` reached into a sibling crate's `tests/`.
-  The first two now say plainly that their subject is absent from an archive and that a different gate — `xtask repository`,
-  `xtask derive --check` — fails in the only place the check could be lost.
-  The third is a file written twice, because a shared one has nowhere to live: a workspace member holding it would itself have to be published to be a path dev-dependency of a published crate.
-  `xtask repository` holds the two copies byte-identical, which is the answer `xtask examples` already gives for a documentation example that appears in two places.
-- The facade fuzz target now holds the engine to answering as a fresh one would, after whatever it was asked before — a refusal on a resource limit, a document it could not build, a layout it produced.
-  A partial result left behind by a refusal shows there and nowhere else, and it is now checked over generated inputs rather than over one.
-- `unsafe_code` is forbidden across the workspace.
-  There was none, and nothing said so; a `deny` would be switched off one module at a time by whoever adds the first block.
-  This is also the answer to the standalone sanitizer run that was never wired up: `cargo fuzz` already builds every target with AddressSanitizer over the whole stack including the facade's dependencies, `just miri` interprets the core and the SFNT readers, and what a `-Zsanitizer` pass over the test suite could add is undefined behavior in code this line makes impossible to write.
-- A budget for the ways this library can abort.
-  `Cargo.toml`'s lint table forbids the panics a reader can see — `unwrap`, `expect`, `panic!`, `unreachable!` — and none of the ways `a[i]` and `&s[a..b]` reach the same place.
-  `just panics` counts those, per file,
-  against `docs/panic-sites.toml`: 212 sites across 27 files today, and the 213th fails the build.
-  `clippy::indexing_slicing` is deliberately not enabled, because every site in the layout core is bounded by construction and rewriting one as `.get(i)` with a fallback would replace a loud failure with a quiet one — a default value where a cluster belongs is a wrong layout no diagnostic reports.
-  A count may fall freely; a rise names the file.
-- A performance gate that can actually gate.
-  `crates/jlreq/tests/workload.rs` holds the work a layout costs — every break pair the search weighed, every shaping run, every boundary Table 1 answered — taken from the decision trace, which makes each figure a function of the input and the code and of nothing else: the same on every machine, in debug and in release.
-  `examples/benchmark.rs` measures medians and is deliberately not a gate, because a median on a loaded runner either fails constantly or is tuned until it never fails, and neither notices the change that makes the search weigh ten times as many arrangements while the wall clock stays inside the noise.
-- `target/` says what it is.
-  This workspace uses it as a general scratch root — dune builds into `target/dune`, censuses into `target/census`, fuzz corpora into `target/fuzz-corpus` — and several recipes create those with `mkdir -p` before any cargo command runs.
-  Cargo writes `CACHEDIR.TAG` only when it creates `target/` itself and never adds it afterwards,
-  so this repository's thirteen-gigabyte build directory carried no tag and every tool that honors the convention was walking it as if it were source.
-  Measured on one such tool:
-  184.04s without the tag against 2.45s with it, identical output.
-  `_target-dir` now writes both the directory and the tag, and every recipe that creates a `target/` subdirectory depends on it.
-- The policy sweep is fifty-six times faster and asks one more question than it did.
-  It was one test that composed a corpus of four hundred and twenty documents once per answer of every question, in sequence, whether or not the first document had already told the answers apart: forty-five seconds of a forty-six-second test suite, which mutation testing then paid again for each of thirteen hundred mutants.
-  It is now one test per question — a test is the unit the harness runs in parallel, and running twenty-three independent corpus walks one after another left seventeen of this machine's eighteen cores idle — and each walk stops at the first document that tells two answers apart.
-  Nothing about what the sweep asks changed; `jlreq-core`'s whole suite went from 50s to 3.8s.
-
-  Splitting it found a hole the single test could not show: `spacing.inseparable_kind`,
-  the twenty-third question, was in no `ask!` call at all, so a file whose subject is "every
-  typed policy choice" had been sweeping twenty-two of them. `every_published_question_is_swept`
-  now holds the list against `Style::answers`, and the corpus gained the one coordinate
-  §E.2 note 4's two readings part at, so the question is heard rather than merely asked.
-- `just mutants` sizes itself to the machine.
-  It ran four jobs wherever it ran, which is two thirds of a developer machine idle and an oversubscribed two-core CI runner.
-  Measured on fifty-three facade mutants: 224s at four jobs, 158s at eight, 165s at ten, 231s at sixteen — flat across a broad middle, sharp once the jobs exceed the cores — so it now runs half the cores, never fewer than one, in the Justfile and in the smoke script alike.
-  The same measurement settled the test tool it had been choosing on one ground only:
-  `nextest` took 315s against `cargo`'s 158s for an identical verdict, because mutation testing makes the build dominate each scenario and nextest's per-test process wins only when a long suite dominates instead.
-
-  One change was measured and **not** made, and is recorded because the measurement that
-  suggested it was true and the conclusion was wrong. The first execution of a freshly
-  linked binary costs about two seconds on this platform that the second costs none of, and
-  mutation testing relinks and runs every test binary once per mutant — so collapsing the
-  core's eight test targets into one module tree looked like it would save most of the
-  suite. End to end it was 2.4× *slower* on the same shard, because eight targets compile
-  in parallel and one does not, and because most mutants fail at compile and never launch
-  a binary at all. The component measurement was right and the model built on it was not;
-  the targets stay as they are.
 - `adjustment.expansion_order` chooses something.
   It was a public enum with two variants that no line of any of the three engines read: a caller could set it, have it accepted,
   have it read back by `Style::answers`, and get an identical layout.
