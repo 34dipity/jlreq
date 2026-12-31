@@ -5,6 +5,8 @@
 
 pub(crate) mod notes;
 
+pub(crate) mod archives;
+
 pub(crate) const PRODUCTS: [&str; 3] = ["jlreq-core", "jlreq", "jlreq-conformance"];
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -37,6 +39,14 @@ mod tests {
     fn release_notes_rejects_bad_arguments() {
         let result =
             crate::gate("release-notes").map(|gate| (gate.run)(&["2026-02-29".to_owned()]));
+        assert!(
+            matches!(result, Some(Err(error)) if error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+    }
+
+    #[test]
+    fn release_state_rejects_bad_arguments() {
+        let result = crate::gate("release-state").map(|gate| (gate.run)(&["bad".to_owned()]));
         assert!(
             matches!(result, Some(Err(error)) if error.kind() == std::io::ErrorKind::InvalidInput)
         );

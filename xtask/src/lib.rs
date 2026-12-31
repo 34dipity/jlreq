@@ -94,6 +94,7 @@ pub const GATES: &[Gate] = &[
     deny::GATE,
     vocabulary::GATE,
     repository::GATE,
+    release::archives::GATE,
     release::notes::GATE,
     facts::GATE,
     engines::GATE,
