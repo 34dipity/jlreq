@@ -34,9 +34,15 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
     let baseline =
         process::environment("JLREQ_SEMVER_BASELINE_ROOT").filter(|value| !value.is_empty());
     if let Some(path) = baseline.as_deref().map(Path::new) {
-        if !path.is_dir() && !path.is_file() {
+        let metadata = fs::metadata(path).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("API baseline {}: {error}", path.display()),
+            )
+        })?;
+        if !metadata.is_dir() && !metadata.is_file() {
             return Err(io::Error::other(format!(
-                "missing API baseline {}",
+                "expected an API baseline file or directory at {}",
                 path.display()
             )));
         }
@@ -66,7 +72,12 @@ fn compare_with_registry(control: &str, version: &str) -> io::Result<bool> {
     let line = field("compatible_series")?;
     let series = format!("{line}.");
     for candidate in [baseline, version] {
-        if !candidate.starts_with(&series) {
+        let patch = candidate
+            .strip_prefix(&series)
+            .and_then(|suffix| suffix.split(['-', '+']).next());
+        if !patch.is_some_and(|value| {
+            !value.is_empty() && value.bytes().all(|digit| digit.is_ascii_digit())
+        }) {
             return Err(io::Error::other(format!(
                 "version {candidate} is outside the {line}.x series"
             )));
@@ -115,11 +126,15 @@ mod tests {
         let compare = super::compare_with_registry;
         assert!(!compare(control, "0.2.4")?);
         assert!(compare(control, "0.2.5")?);
+        assert!(compare(control, "0.2.5-rc.1")?);
         assert!(compare(control, "0.21.0").is_err());
         for invalid in [
             "".to_owned(),
             control.replace("0.2.4", "0.21.4"),
             control.replace("0.2.4", ""),
+            control.replace("0.2.4", "0.2."),
+            control.replace("0.2.4", "0.2.x"),
+            control.replace("0.2.4", "0.2.4.5"),
             format!("{control}{control}"),
             format!("{control}baseline_version = 3"),
             format!("{control}compatible_series = \"0.2\""),
