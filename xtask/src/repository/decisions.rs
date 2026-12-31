@@ -25,7 +25,7 @@ fn invalid(name: &str, cause: &str) -> io::Error {
 
 fn successor(name: &str, body: &str) -> io::Result<String> {
     let lines = (1_usize..).zip(body.lines()).collect::<BTreeMap<_, _>>();
-    let mut links = super::local_links(body).into_iter().filter(|link| {
+    let mut candidates = super::local_links(body).into_iter().filter(|link| {
         lines.get(&link.line).is_some_and(|line| {
             let Some((prefix, suffix)) = line.split_once(&format!("]({})", link.target)) else {
                 return false;
@@ -40,10 +40,10 @@ fn successor(name: &str, body: &str) -> io::Result<String> {
                 })
         })
     });
-    let Some(link) = links.next() else {
+    let Some(link) = candidates.next() else {
         return Err(invalid(name, "missing link to the successor"));
     };
-    if links.next().is_some() {
+    if candidates.next().is_some() {
         return Err(invalid(name, "ambiguous successor"));
     }
     Ok(link.target)
@@ -141,7 +141,7 @@ pub(super) fn run(root: &Path, files: &[PathBuf], arguments: &[String]) -> io::R
     let dir = root.join("docs/adr");
     for path in files.iter().filter(|p| p.parent() == Some(dir.as_path())) {
         let name = crate::shared::repository_path(path, &dir)?;
-        if name != "README.md" && name.ends_with(".md") {
+        if name != "README.md" && path.extension().is_some_and(|extension| extension == "md") {
             inputs.push(path.as_path());
             records.insert(name, fs::read_to_string(path)?);
         }
@@ -266,5 +266,22 @@ mod tests {
         assert!(super::successor("earlier.md", related).is_err());
         let ambiguous = "Superseded by [A](a.md).\nSuperseded by [B](b.md).";
         assert!(super::successor("earlier.md", ambiguous).is_err());
+    }
+
+    #[test]
+    fn the_index_reads_the_same_markdown_extensions_as_the_repository() {
+        let record = "docs/adr/use-lines.md";
+        let dotfile = "docs/adr/.md";
+        let body = "---\nstatus: accepted\n---\n# Use lines\n";
+        let scratch = crate::write::Scratch::new(
+            "decision-documents",
+            &[(record, body), (dotfile, "No extension.\n")],
+        )
+        .expect("the tracked files");
+        let root = scratch.path();
+        let paths = [record, dotfile].map(|name| root.join(name));
+        let result = super::run(root, &paths, &["--check-architecture-index".to_owned()]);
+        assert!(result.is_ok());
+        assert_eq!(result.expect("the index is missing").len(), 1);
     }
 }
