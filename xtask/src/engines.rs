@@ -664,7 +664,11 @@ pub(crate) fn discover(
     tracked: &[String],
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<(Vec<Manifest>, Vec<String>)> {
-    let files: BTreeSet<&str> = tracked.iter().map(String::as_str).collect();
+    let names = tracked
+        .iter()
+        .map(|path| shared::repository_path(Path::new(path), Path::new("")))
+        .collect::<io::Result<Vec<_>>>()?;
+    let files: BTreeSet<&str> = names.iter().map(String::as_str).collect();
     let directories: BTreeSet<&str> = files
         .iter()
         .filter_map(|path| path.strip_prefix("engines/"))
@@ -2019,5 +2023,23 @@ mod tests {
         ] {
             assert!(references.contains(&engine), "{written} omits {engine}");
         }
+    }
+
+    #[test]
+    fn match_native_build_sites_to_repository_paths() {
+        let manifest = well_formed("ocaml", "OCaml", "ja", "[\"en\"]");
+        let (mut tracked, mut read) = fixture_checkout(&[
+            ("engines/ocaml/engine.toml", &manifest),
+            (r"engines/ocaml\build", ""),
+            (r"engines\ocaml\test", ""),
+        ]);
+        let (found, problems) = discover(&tracked, &mut read).expect("engine files");
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(found.len(), 1);
+
+        tracked.retain(|path| !path.ends_with("test"));
+        let (incomplete, missing) = discover(&tracked, &mut read).expect("missing test site");
+        assert_eq!(incomplete, Vec::new());
+        assert!(matches!(missing.as_slice(), [reason] if reason.contains("engines/ocaml/test")));
     }
 }

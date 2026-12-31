@@ -17,6 +17,11 @@ leak-timeout = { period = "200ms", result = "fail" }
 # Report at ten seconds and terminate a genuinely stuck test.
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "5s" }
 
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'package(=xtask) & test(=examples::tests::the_gate_holds_over_this_repository)'
+slow-timeout = { period = "10s", terminate-after = 30, grace-period = "5s" }
+
 [profile.ci]
 inherits = "default"
 # Finish the profile so one failure does not hide independent regressions.

@@ -209,20 +209,33 @@ fn pairs<'a>(mut columns: &[engines::Engine<'a>]) -> Vec<(&'a str, &'a str)> {
     pairs
 }
 
+fn census_path(root: &Path, kind: &str, suffix: &str) -> io::Result<String> {
+    root.join(format!("{kind}.{suffix}"))
+        .into_os_string()
+        .into_string()
+        .map_err(|path| {
+            invalid(format!(
+                "{}: invalid UTF-8 in census path",
+                Path::new(&path).display()
+            ))
+        })
+}
+
 fn measure(
     root: &str,
     kind: &str,
     columns: &[engines::Engine<'_>],
 ) -> io::Result<(usize, Vec<usize>)> {
-    let source = format!("{root}/{kind}.requests.ndjson");
+    let path = |suffix: &str| census_path(Path::new(root), kind, suffix);
+    let source = path("requests.ndjson")?;
     let requests = request_ids(&source)?;
     let mut counts = Vec::new();
     for (first, second) in pairs(columns) {
         let left = first.to_ascii_lowercase();
         let right = second.to_ascii_lowercase();
-        let report = format!("{root}/{kind}.{left}-{right}.diff");
-        let left_file = format!("{root}/{kind}.{left}.raw");
-        let right_file = format!("{root}/{kind}.{right}.raw");
+        let report = path(&format!("{left}-{right}.diff"))?;
+        let left_file = path(&format!("{left}.raw"))?;
+        let right_file = path(&format!("{right}.raw"))?;
         let count = write::comparison(
             Path::new(&report),
             [&source, &left_file, &right_file],
@@ -723,6 +736,31 @@ mod tests {
                 .filter(|line| line.starts_with("<!--"))
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn use_native_components_for_a_census_directory_with_a_separator() {
+        let work = write::Scratch::empty("census-paths").expect("census directory");
+        let prefix = format!("{}{}", work.path().display(), std::path::MAIN_SEPARATOR);
+        let error = super::measure(prefix.as_ref(), "missing", &[]).expect_err("no requests");
+        let expected = work.path().join("missing.requests.ndjson");
+        let message = error.to_string();
+        let (path, _) = message.split_once(": ").expect("reported path");
+        assert_eq!(path, expected.display().to_string());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn report_the_native_census_path_when_it_cannot_be_text() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let root = std::path::Path::new(std::ffi::OsStr::from_bytes(b"cases-\xff"));
+        let error = super::census_path(root, "ruby", "requests.ndjson").expect_err("not UTF-8");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        let path = root.join("ruby.requests.ndjson");
+        assert_eq!(
+            error.to_string(),
+            format!("{}: invalid UTF-8 in census path", path.display())
         );
     }
 }

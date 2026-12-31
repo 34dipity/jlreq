@@ -1598,3 +1598,57 @@ fn describe_every_listed_development_command() {
         assert!(!summary.starts_with('('));
     }
 }
+
+#[test]
+fn give_the_windows_documentation_build_its_own_timeout() {
+    let config = read(".config/nextest.toml").expect("nextest profile");
+    let mut overrides = config.split("[[profile.default.overrides]]");
+    let defaults = overrides.next().expect("default profile");
+    assert!(defaults.lines().any(|line| line
+        == r#"slow-timeout = { period = "10s", terminate-after = 6, grace-period = "5s" }"#));
+    let entries = overrides
+        .filter_map(|section| section.split("\n[").next())
+        .filter(|section| section.contains("examples::tests::the_gate_holds_over_this_repository"))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 1);
+    let entry = entries.first().expect("the example build");
+    let settings = entry
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        settings,
+        BTreeSet::from([
+            "platform = 'cfg(windows)'",
+            "filter = 'package(=xtask) & test(=examples::tests::the_gate_holds_over_this_repository)'",
+            r#"slow-timeout = { period = "10s", terminate-after = 30, grace-period = "5s" }"#,
+        ])
+    );
+}
+
+#[test]
+fn merge_only_the_four_shards_of_each_package() {
+    let workflow = read(".github/workflows/mutants.yml").expect("mutation workflow");
+    let matrix = bracketed_values(&workflow, "package: ").expect("package matrix");
+    let result = workflow.split_once("\n  result:").expect("result job").1;
+    let packages = result
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix("for package in ")?.strip_suffix("; do"))
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(packages, matrix);
+    let merges = result
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("just mutants-merge "))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        merges,
+        [r#""$GITHUB_RUN_ID-$package-?of4" "mutation-report-$package.json" || status=1"#]
+    );
+    assert!(result.contains("exit \"$status\""));
+    assert!(result.contains("path: mutation-report-*.json"));
+    assert!(result.contains("if-no-files-found: error"));
+}
