@@ -118,18 +118,17 @@ fn compare(root: &Path, name: &str, baseline: Option<&OsStr>) -> io::Result<()> 
 
 #[cfg(test)]
 mod tests {
-    use std::io;
 
     #[test]
-    fn the_control_requires_one_baseline_and_one_compatible_series() -> io::Result<()> {
+    fn the_control_requires_one_baseline_and_one_compatible_series() {
         let control = "baseline_version = \"0.2.4\"\ncompatible_series = \"0.2\"\n";
         let compare = super::compare_with_registry;
-        assert!(!compare(control, "0.2.4")?);
-        assert!(compare(control, "0.2.5")?);
-        assert!(compare(control, "0.2.5-rc.1")?);
-        assert!(compare(control, "0.21.0").is_err());
+        assert!(!compare(control, "0.2.4").expect("valid release series"));
+        assert!(compare(control, "0.2.5").expect("valid release series"));
+        assert!(compare(control, "0.2.5-rc.1").expect("valid release series"));
+        compare(control, "0.21.0").expect_err("reject invalid input");
         for invalid in [
-            "".to_owned(),
+            String::new(),
             control.replace("0.2.4", "0.21.4"),
             control.replace("0.2.4", ""),
             control.replace("0.2.4", "0.2."),
@@ -139,8 +138,7 @@ mod tests {
             format!("{control}baseline_version = 3"),
             format!("{control}compatible_series = \"0.2\""),
         ] {
-            assert!(compare(&invalid, "0.2.4").is_err());
+            compare(&invalid, "0.2.4").expect_err("reject invalid input");
         }
-        Ok(())
     }
 }
