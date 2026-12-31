@@ -216,3 +216,107 @@ why = "Case `3.3.6/group-ruby-flush-distributes-only-interior-space` shows flush
 [[owned]]
 rule = "3.3.7"
 why = "Cases `F.1/two-or-fewer-stay-with-base` and `3.3.7/short-phonetic-readings-center-in-horizontal-text` keep short phonetic readings with their bases, and `phonetic_jukugo_follows_runs_before_expanding_eligible_base_gaps` checks overhang and expansion for longer readings."
+
+[[owned]]
+rule = "3.4.2"
+why = "Cases `3.4.1/warichu-two-balanced-sublines-horizontal` and `3.4.1/warichu-two-balanced-sublines-vertical` fit two balanced sublines between the brackets, and `3.4.2/warichu-bracket-role-suppresses-its-own-space` checks the spacing of brackets with the warichu role."
+
+[[owned]]
+rule = "B.2#7"
+why = "The `any` policy lets ruby extend over a full-width Latin letter in `B.2-note-7/any-ruby-overhang-includes-non-japanese-character`, while punctuation limits still apply."
+
+[[owned]]
+rule = "B.2#10"
+why = "The two bases within the first simple ruby run stay solid in `E.2-note-6/simple-ruby-complex-run-aware-expansion`, and the 250 units of extra space fall between runs."
+
+[[owned]]
+rule = "C.2#6"
+why = "Case `C.2-note-6/ornamented-runs-govern-breaks` breaks between script constructs, `complex_break_rules_distinguish_internal_and_run_boundaries` checks the refusal of internal breaks, and `construct_run_boundaries_expand_at_third_order_but_not_inside_one_run` tests the same distinction for expansion."
+
+[[owned]]
+rule = "C.2#7"
+why = "In `C.2-note-7/ruby-runs-govern-breaks`, the line breaks between ruby runs as `ruby_kinds_preserve_base_associations_and_break_semantics` confirms, while `3.7.3/break-at-a-ruby-run-boundary-inside-a-jidori-is-refused` checks the restriction inside a jidori."
+
+[[owned]]
+rule = "C.2#8"
+why = "At a break between jukugo runs in `3.3.1/jukugo-ruby-splits-only-at-run-boundary`, each line carries only the reading for its own bases."
+
+[[owned]]
+rule = "C.2#9"
+why = "Case `C.2-note-9/grouped-numeral-percent-stays-together` keeps `％` with the preceding grouped numeral and moves the following ideograph to the second line."
+
+[[owned]]
+rule = "C.2#13"
+why = "Case `C.2-note-13/tate-chu-yoko-runs-govern-breaks` breaks between tate-chu-yoko runs, and `C.2-note-13/break-inside-a-tate-chu-yoko-run-is-refused` and `C.2-note-13/break-inside-a-horizontal-tate-chu-yoko-run-is-refused` both report `input.break-inside-construct` when a requested break falls inside one run."
+
+[[owned]]
+rule = "D.2#1"
+why = "In `3.1.4/middle-dot-pair-reduces`, Table 3 reduces the conditional spaces between two middle dots so their origins are 500 units apart on a 1000-unit line."
+
+[[owned]]
+rule = "D.2#2"
+why = "Case `D.2-note-2/full-stop-middle-dot-reduction` reduces the gap between a full stop and a middle dot under Table 3, while `D.2-note-2/table-4-retains-the-full-stop-half` protects the half-em space under Table 4."
+
+[[owned]]
+rule = "D.2#3"
+why = "For a comma before a middle dot, `D.2-note-3/comma-middle-dot-reduction-stages` shows the stages under Table 3, `D.2-note-3/table-4-reduces-the-following-quarter` reduces the following quarter, and `D.2-note-3/table-5-keeps-each-quarter-at-its-own-size` preserves the size-dependent minima."
+
+[[owned]]
+rule = "D.2#5"
+why = "Under Table 3, `D.2-note-5/table-3-reduces-middle-dot-line-end` and `3.1.9/final-middle-dot-no-intermediate-spacing` remove both conditional quarter-em spaces around a final middle dot, while `3.1.9/final-middle-dot-retains-both-quarters` keeps both when they fit."
+
+[[owned]]
+rule = "C"
+why = "Case `C/table-two-closing-bracket-common-to-all-levels` keeps the closing bracket with the preceding ideograph on an overfull line, and `3.9.2/unit-symbol-role-observes-proportional-remark` shows a permitted break for a unit symbol."
+
+[[owned]]
+rule = "D.1"
+why = "The final full stop loses half an em under Table 3 in `D/line-end-full-stop-table-3-reduces` and keeps the space under Table 4 in `D/line-end-full-stop-table-4-is-rigid`."
+
+[[owned]]
+rule = "E"
+why = "Case `3.8.4/table-six-third-stage-relevels-the-residual` measures the space after the third stage, while `E.1/quarter-em-expansion-expands-under-table-3` and `E.1/quarter-em-expansion-is-withheld-under-table-5` compare the expansion opportunities under Tables 3 and 5."
+
+[[owned]]
+rule = "C.2#4"
+why = "Case `3.1.6/sentence-terminator-inserts-one-em` places the next ideograph one em beyond the question mark, illustrating the default gap that a full-width ideographic space can supply."
+
+[[owned]]
+rule = "C.2#12"
+why = "In `3.9.2/grouped-numeral-by-role-without-role-is-western` and `C.2-note-12/repeated-western-clusters-stay-together`, consecutive Western characters stay on one line despite the excess width, including clusters with combining marks."
+
+[[owned]]
+rule = "C.2#5"
+why = "Case `C.2-note-5/same-inseparable-pair-refuses-break` keeps the listed dash pair together, whereas `C.2-note-5/two-upper-halves-are-not-a-listed-pair` breaks between two upper halves and `E.2-note-4/different-inseparable-pair-expands` expands the space between unlike characters."
+
+[[owned]]
+rule = "C.2#10"
+why = "The default in `C.2-note-10/grouped-numeral-western-default` keeps a grouped numeral with the Western character, and `C.2-note-10/grouped-numeral-before-western/breakable` and `C.2-note-10/grouped-numeral-before-western/unbreakable` show both values of `kinsoku.grouped_numeral_before_western`."
+
+[[owned]]
+rule = "C.2#11"
+why = "In `C.2-note-11/quantity-symbol-is-unbreakable`, `％` stays with a Western quantity symbol under the exception for quantity symbols and European numerals in `docs/decisions/european-numeral-by-code-point.md`."
+
+[[owned]]
+rule = "3.5.1"
+why = "Case `B.2-note-8/paragraph-indent-permits-ruby-overhang` places the first base at 1000 and starts the second line at zero, leaving space for ruby in the first-line indent."
+
+[[owned]]
+rule = "3.8.1"
+why = "The full stop fits after reduction in `D/line-end-full-stop-table-3-reduces`, while the comparison case `D/line-end-full-stop-table-4-is-rigid` returns placements with a `layout.overfull` diagnostic."
+
+[[owned]]
+rule = "3.8.2"
+why = "Case `3.8.2/hanging-closes-the-post-reduction-shortfall` and `hanging_punctuation_closes_only_the_shortfall_reduction_leaves` show that hanging covers only the shortfall after reduction and leaves placement coordinates unchanged."
+
+[[owned]]
+rule = "3.8.3"
+why = "Case `3.8.3/terminator-reduction-stops-at-the-table-capacity` checks the reduction limit, `3.8.3/western-spaces-take-equal-amounts-at-mixed-sizes` checks equal shares for Western spaces of different sizes, and `3.3.8/another-space-gives-what-a-reading-holds` redirects reduction away from a ruby reading."
+
+[[owned]]
+rule = "3.8.4"
+why = "In `3.8.4/table-six-third-stage-relevels-the-residual`, Table 6 adds a quarter em at the third stage and distributes the remaining 250 units between two ideographs."
+
+[[owned]]
+rule = "D"
+why = "In `D/line-end-full-stop-table-3-reduces`, Table 3 reduces the space after the final full stop so the line fits in 1500 units."
