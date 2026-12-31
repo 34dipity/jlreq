@@ -27,8 +27,10 @@ use std::path::Path;
 use crate::repository;
 use crate::shared::{self, Gate};
 
+pub(crate) mod commands;
 #[cfg(kani)]
 mod kani_laws;
+pub(crate) mod suite;
 use crate::write;
 
 const LOCALE_COUNT: usize = 2;
@@ -535,6 +537,18 @@ fn is_word(value: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || "-_./".contains(character))
 }
 
+fn valid_argument(key: &str, value: &str) -> bool {
+    if !is_word(value) || value.starts_with('-') {
+        return false;
+    }
+    if matches!(key, "executable" | "reads_site" | "cross_check_site") {
+        return value
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".."));
+    }
+    !value.contains('/') && !matches!(value, "." | "..")
+}
+
 /// Read one manifest, and hold what it states to the directory it is in and the tree around it.
 fn manifest(
     relative: &str,
@@ -575,10 +589,9 @@ fn manifest(
     let cross_checks = cross_check_locales(&entries, reads, relative, &mut problems);
     for key in SHELL_FIELDS {
         let value = text(key);
-        if !is_word(&value) {
+        if !valid_argument(key, &value) {
             problems.push(format!(
-                "{relative}: `{key}` is `{value}`; a recipe, a command or a path here is \
-                 letters, digits and `-_./`, because a recipe hands it to the shell unquoted"
+                "{relative}: `{key}` is `{value}`; expected a command name or a path inside the repository"
             ));
         }
     }
@@ -1331,6 +1344,47 @@ mod tests {
              gate = \"{name}-gate\"\ncensus = \"census-{name}\"\n\
              executable = \"target/{name}/engine\"\nverification_stage = \"ci\"\n"
         )
+    }
+
+    #[test]
+    fn manifest_commands_cannot_select_options_or_leave_the_tree() {
+        let source = well_formed("ocaml", "OCaml", "en", "[\"ja\"]");
+        let tracked = ["engines/ocaml/build", "engines/ocaml/test"]
+            .into_iter()
+            .collect();
+        let read = |text: &str| manifest("engines/ocaml/engine.toml", "ocaml", text, &tracked);
+        read(&source).expect("the unmodified manifest is valid");
+        for (field, value) in [
+            ("ocaml-gate", "--summary"),
+            ("ocaml-build", "-n"),
+            ("ocamlc", "../compiler"),
+            ("target/ocaml/engine", "/bin/another-engine"),
+            ("target/ocaml/engine", "target/../elsewhere"),
+        ] {
+            let input = source.replace(field, value);
+            assert_ne!(input, source);
+            let errors = read(&input).expect_err("invalid command");
+            assert!(errors.iter().any(|error| error.contains(value)));
+        }
+    }
+
+    #[test]
+    fn the_optional_engine_check_runs_only_the_manifest_gates() {
+        let gate = crate::gate("available-engines");
+        assert_eq!(gate.map(|g| g.name), Some("available-engines"));
+        let run = gate.expect("engine discovery").run;
+        let failure = run(&["another-gate".to_owned()]).expect_err("only registered gates");
+        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_required_engine_milestone_cannot_select_an_empty_suite() {
+        let gate = crate::gate("engine-milestone");
+        assert_eq!(gate.map(|g| g.name), Some("engine-milestone"));
+        let run = gate.expect("engine suite").run;
+        let args = ["haskell", "0"].map(str::to_owned);
+        let failure = run(&args).expect_err("no selected cases");
+        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

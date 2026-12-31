@@ -592,7 +592,144 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
     Ok(())
 }
 
+#[test]
+fn the_test_sequence_refuses_an_unknown_name_or_extra_arguments() {
+    let gate = xtask::gate("test-series");
+    assert_eq!(gate.map(|found| found.name), Some("test-series"));
+    let run = gate.expect("the test sequence has a gate").run;
+    for arguments in [
+        vec![],
+        vec!["suite".to_owned()],
+        vec!["test".to_owned(), "--help".to_owned()],
+    ] {
+        let failure = run(&arguments).expect_err("only a single registered sequence can run");
+        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
+    }
+}
+
+fn commands(recipe: &Recipe) -> io::Result<Vec<String>> {
+    let mut result = Vec::new();
+    for line in &recipe.body {
+        if let Some((prefix, name)) = line.split_once("cargo run --quiet -p xtask -- test-series ")
+        {
+            for args in xtask::test_commands(name)? {
+                result.push(format!("{prefix}cargo {args}"));
+            }
+        } else {
+            result.push(line.clone());
+        }
+    }
+    Ok(result)
+}
+
+#[test]
+fn local_and_ci_tests_share_the_checks_after_the_workspace_run() {
+    let manifest = read("crates/jlreq-conformance/Cargo.toml").expect("runner manifest");
+    assert!(manifest.split("[[test]]").skip(1).any(|test| {
+        let fields: BTreeSet<_> = test
+            .lines()
+            .map(str::trim)
+            .take_while(|line| !line.starts_with('['))
+            .collect();
+        fields.contains("name = \"transport\"")
+            && fields.contains("path = \"tests/transport.rs\"")
+            && fields.contains("harness = false")
+    }));
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    for (name, first) in [
+        ("test", "cargo nextest run --workspace --all-features"),
+        (
+            "test-ci",
+            "cargo nextest run --profile ci --workspace --all-features",
+        ),
+    ] {
+        let recipe = list.get(name).expect("workspace tests");
+        assert_eq!(
+            recipe.body,
+            [format!("cargo run --quiet -p xtask -- test-series {name}")]
+        );
+        let steps = commands(recipe).expect("registered sequence");
+        assert_eq!(
+            steps,
+            [
+                first,
+                "cargo nextest run --no-tests=fail -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget",
+                "cargo nextest run --no-tests=fail --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget",
+                "cargo test -p jlreq-conformance --test transport --all-features",
+                "cargo test --workspace --doc --all-features",
+            ]
+        );
+    }
+}
+
+#[test]
+fn each_layout_sequence_keeps_the_selected_cargo_targets() {
+    let source = read("Justfile").expect("Justfile");
+    let all = recipes(&source);
+    for name in [
+        "conform-styles",
+        "conform-tables",
+        "conform-ruby",
+        "conform-sentences",
+        "conform-tabs",
+        "conform-orientation",
+        "conform-sublines",
+        "conform-alignment",
+        "conform-jidori",
+        "conform-marks",
+        "conform-expansion",
+    ] {
+        let recipe = all.get(name).expect("layout recipe");
+        assert_eq!(
+            recipe.body,
+            [format!("cargo run --quiet -p xtask -- test-series {name}")]
+        );
+        let expected = REQUIRED_COMMANDS
+            .iter()
+            .filter_map(|(group, command)| (*group == name).then_some(*command))
+            .collect::<BTreeSet<_>>();
+        let steps = commands(recipe).expect("named tests");
+        assert_eq!(steps.len(), expected.len());
+        assert_eq!(
+            steps.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn proof_checks_keep_the_exact_ignored_tests_and_the_windows_skip() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    let smt = list.get("smt-selftest").expect("SMT tests");
+    let kani = list.get("kani-runner").expect("Kani tests");
+    assert!(!source.contains("--exact"));
+    assert_eq!(
+        commands(smt).expect("SMT sequence"),
+        [
+            "cargo nextest run --locked -p xtask --lib --no-tests=fail --ignore-default-filter -- --ignored --exact smt::tests::the_solver_proves_production_and_rejects_a_changed_multiplication"
+        ]
+    );
+    assert_eq!(
+        kani.body,
+        [
+            r#"{{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo run --quiet -p xtask -- test-series kani-runner" } }}"#
+        ]
+    );
+    assert_eq!(
+        xtask::test_commands("kani-runner").expect("Kani sequence"),
+        [
+            "test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture"
+        ]
+    );
+}
+
 const REQUIRED_COMMANDS: &[(&str, &str)] = &[
+    (
+        "conform-ruby",
+        "cargo nextest run --no-tests=fail -p jlreq-core --test group_ruby -- --exact no_interior_break_can_split_a_group",
+    ),
     (
         "test-ci",
         "cargo nextest run --profile ci --workspace --all-features",
@@ -749,7 +886,18 @@ const REQUIRED_COMMANDS: &[(&str, &str)] = &[
     ),
     ("ocaml-test", "dune runtest engines/ocaml"),
     ("test-engine-racket", "raco test engines/racket/tests"),
-    ("_engine-milestone", r#"test -s "$directory/ids.txt""#),
+    (
+        "_engine-milestone",
+        "cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}",
+    ),
+    (
+        "lean-selftest-gate",
+        "cargo run --quiet -p xtask -- lean-selftest",
+    ),
+    (
+        "census-engine",
+        "cargo run --quiet -p xtask -- census-engine {{ quote(engine) }} {{ quote(kind) }} {{ quote(census_probe) }}",
+    ),
     (
         "_build-census",
         "cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt",
@@ -845,13 +993,25 @@ fn ocaml_checks_paragraphs_documents_and_refusals_with_the_case_probe() {
 }
 
 #[test]
-fn each_document_limit_stream_gets_an_independent_deadline() {
+fn the_document_sequence_limits_comparisons_to_the_requested_peers() {
     let justfile = read("Justfile").expect("the Justfile is readable");
     let recipes = recipes(&justfile);
     let documents = recipes.get("conform-documents").expect("document checks");
     assert_eq!(
-        documents
-            .body
+        documents.body,
+        [
+            r#"JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo run --quiet -p xtask -- test-series document-peers"#,
+            "cargo run --quiet -p xtask -- test-series document-lock",
+        ]
+    );
+    let expected = REQUIRED_COMMANDS
+        .iter()
+        .filter_map(|(group, command)| (*group == "conform-documents").then_some(*command))
+        .collect::<Vec<_>>();
+    assert_eq!(commands(documents).expect("document commands"), expected);
+    assert_eq!(
+        commands(documents)
+            .expect("document commands")
             .iter()
             .filter(|line| line.contains("--exact document_limits_match_"))
             .count(),
@@ -860,20 +1020,31 @@ fn each_document_limit_stream_gets_an_independent_deadline() {
 }
 
 #[test]
-fn a_single_engine_comparison_keeps_its_inputs_out_of_the_full_census() {
+fn single_comparisons_use_the_declared_sample_and_probe() {
     let source = read("Justfile").expect("Justfile");
     let recipes = recipes(&source);
     let single = recipes.get("census-engine").expect("single comparison");
-    let files = [
-        r#"selected="{{ census_dir }}/selected/$engine""#,
-        r#"mkdir -p "$selected""#,
-        r#"requests="$selected/$kind.requests.ndjson""#,
-        r#"{{ census_probe }} generate "$kind" > "$requests""#,
-        r#""$executable" < "$requests" > "$selected/$kind.$engine.raw""#,
-        r#"{{ sample_engine }} < "$requests" > "$selected/$kind.rust.raw""#,
-        r#"cargo run --quiet -p xtask -- census "$requests" "$selected/$kind.rust.raw" "$selected/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff""#,
-    ];
-    assert!(single.body.ends_with(&files.map(str::to_owned)));
+    assert_eq!(single.dependencies, ["ocaml-build", "_sample-engine"]);
+    assert_eq!(
+        single.body,
+        [
+            "cargo run --quiet -p xtask -- census-engine {{ quote(engine) }} {{ quote(kind) }} {{ quote(census_probe) }}"
+        ]
+    );
+    let sample = recipes.get("_sample-engine").expect("Rust engine");
+    assert_eq!(
+        sample.body,
+        ["cargo build --quiet -p jlreq-conformance --bins --target-dir target"]
+    );
+    for name in ["diffcase", "conform"] {
+        let recipe = recipes.get(name).expect("probe recipe");
+        assert!(
+            recipe
+                .dependencies
+                .iter()
+                .any(|step| step == "_sample-engine")
+        );
+    }
 }
 
 #[test]
@@ -909,9 +1080,13 @@ fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestEr
     for &(name, command) in REQUIRED_COMMANDS {
         let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
         ensure!(
-            recipe.body.iter().any(|line| line == command)
+            commands(recipe)?
+                .iter()
+                .filter(|line| *line == command)
+                .count()
+                == 1
                 && !recipe.body.iter().any(|line| line == "exit 0"),
-            "{name} must run {command} without an early success"
+            "{name} must run {command} once without an early success"
         );
     }
     Ok(())
@@ -941,12 +1116,31 @@ fn normal_ci_requires_only_the_four_merge_checks() -> Result<(), TestError> {
     Ok(())
 }
 
-/// Whether one recipe's own body passes when a command it needs is missing: it asks for the command with `command -v` and says SKIPPED.
-///
-/// Optional developer shortcuts must stay outside required checks.
+/// The optional shortcuts can succeed even when a toolchain is missing.
 fn skips_without_a_command(recipe: &Recipe) -> bool {
-    recipe.body.iter().any(|line| line.contains("command -v"))
-        && recipe.body.iter().any(|line| line.contains("SKIPPED"))
+    recipe.body.iter().any(|line| {
+        line.contains("just _conform-engines") || line.contains("xtask -- available-engines")
+    }) || (recipe.body.iter().any(|line| line.contains("command -v"))
+        && recipe.body.iter().any(|line| line.contains("SKIPPED")))
+}
+
+#[test]
+fn only_the_optional_engine_recipe_accepts_a_missing_toolchain() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    let optional = list.get("_conform-engines").expect("optional check");
+    assert_eq!(
+        optional.body,
+        ["cargo run --quiet -p xtask -- available-engines"]
+    );
+    for name in ["_conform-engines", "conform-engines"] {
+        assert!(skips_without_a_command(list.get(name).expect("shortcut")));
+    }
+    for name in ["haskell-gate", "ocaml-gate", "racket-gate"] {
+        assert!(!skips_without_a_command(
+            list.get(name).expect("required gate")
+        ));
+    }
 }
 
 #[test]
@@ -1325,4 +1519,82 @@ fn every_expect_attribute_in_the_tree_says_why() -> Result<(), TestError> {
         "an `expect` attribute says a lint fires here on purpose, and one without `reason = \"…\"` leaves the next reader to guess which purpose; say it: {silent:#?}"
     );
     Ok(())
+}
+
+#[test]
+fn select_milestones_without_a_second_manifest_parser() {
+    let source = read("Justfile").expect("Justfile");
+    let list = recipes(&source);
+    assert!(!list.contains_key("_manifest"));
+    assert_eq!(
+        list.get("_engine-milestone").expect("runner").body,
+        ["cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}"]
+    );
+    for name in ["haskell", "ocaml", "racket"] {
+        let gate = list.get(&format!("{name}-gate")).expect("engine");
+        assert_eq!(gate.body, [format!("just {name}-milestone current")]);
+    }
+}
+
+#[test]
+fn run_the_proof_canary_without_a_shell() {
+    let list = recipes(&read("Justfile").expect("Justfile"));
+    assert_eq!(
+        list.get("lean-selftest-gate").expect("canary").body,
+        ["cargo run --quiet -p xtask -- lean-selftest"]
+    );
+}
+
+fn menu(source: &str) -> BTreeMap<String, String> {
+    let mut items = BTreeMap::new();
+    for (previous, line) in source.lines().zip(source.lines().skip(1)) {
+        if line.starts_with([' ', '\t', '#', '[']) || line.contains(":=") {
+            continue;
+        }
+        let Some((name, _)) = header(line) else {
+            continue;
+        };
+        if previous != "[private]" && !name.starts_with('_') {
+            items.insert(
+                name,
+                previous.strip_prefix("# ").unwrap_or_default().to_owned(),
+            );
+        }
+    }
+    items
+}
+
+#[test]
+fn describe_every_listed_development_command() {
+    let source = read("Justfile").expect("Justfile");
+    let items = menu(&source);
+    let listed = [
+        "fmt",
+        "lint",
+        "check",
+        "test",
+        "verify",
+        "ci",
+        "doc",
+        "examples",
+        "derive",
+        "generate",
+        "engines",
+        "conform",
+        "conform-engines",
+        "conform-documents",
+        "conform-exhaustive",
+        "diffcase",
+        "census",
+        "census-all",
+        "mutants-smoke",
+        "local-check",
+        "release-check",
+    ];
+    assert_eq!(items.len(), listed.len());
+    for name in listed {
+        let summary = items.get(name).expect("listed recipe");
+        assert!(summary.ends_with('.'));
+        assert!(!summary.starts_with('('));
+    }
 }

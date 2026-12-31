@@ -65,11 +65,13 @@ census_summary := "docs/generated/conformance-summary.md"
 kani_bundle := "~/.kani/kani-0.68.0"
 
 # List the available development commands.
+[private]
 default:
     @just --list
 
 # Convert the completed Unreleased notes into a dated release only after maintainers choose
 # the real publication date. This edits CHANGELOG.md but never uploads, tags, or releases.
+[private]
 finalize-release date:
     sh scripts/finalize-release.sh {{ quote(date) }}
 
@@ -78,10 +80,12 @@ fmt:
     cargo fmt --all
 
 # Check formatting without modifying files.
+[private]
 fmt-check:
     cargo fmt --all --check
 
 # Check TOML formatting.
+[private]
 toml-check:
     taplo fmt --check --diff
 
@@ -97,15 +101,9 @@ lint:
 _nextest-leak-fixture:
     cargo test --locked -p xtask --test nextest_leaks --no-run
 
-# Run the workspace suite. Nextest runs ordinary harnessed tests process-per-test. Cargo
-# separately runs the harness-free synthetic transport executable and doctests, neither of
-# which nextest currently executes.
+# Run the workspace, search budget, transport, and documentation tests.
 test: _nextest-leak-fixture
-    cargo nextest run --workspace --all-features
-    cargo nextest run -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget
-    cargo nextest run --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget
-    cargo test -p jlreq-conformance --test transport --all-features
-    cargo test --workspace --doc --all-features
+    cargo run --quiet -p xtask -- test-series test
 
 # Ask every soundness invariant of every layout this workspace can build.
 #
@@ -128,12 +126,9 @@ verify:
         -p jlreq --test geometry --test construct_geometry --test construct_matrix --test behavior_lock
 
 # Run the complete test suite with the non-fail-fast CI profile.
+[private]
 test-ci: _nextest-leak-fixture
-    cargo nextest run --profile ci --workspace --all-features
-    cargo nextest run -p jlreq-core --lib -- --ignored --exact pipeline::tests::ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget
-    cargo nextest run --release -p jlreq-core --lib -- --ignored --exact pipeline::tests::zero_width_pathological_paragraph_stops_at_the_default_search_budget
-    cargo test -p jlreq-conformance --test transport --all-features
-    cargo test --workspace --doc --all-features
+    cargo run --quiet -p xtask -- test-series test-ci
 
 # Build public documentation with warnings denied.
 doc:
@@ -145,6 +140,7 @@ examples:
 
 # Build and verify all three public crate archives. Temporary crates.io patches validate the
 # exact-version core dependency before the initial release reaches the registry.
+[private]
 package:
     cargo fetch --locked
     cargo package -p jlreq-core --locked {{ package_dirty }}
@@ -155,28 +151,33 @@ package:
 # Ask Cargo to execute its complete crates.io publication preflight while retaining the
 # upload locally. The patch validates jlreq and jlreq-conformance before their first
 # dependencies have appeared in the index; published metadata still carries only version 0.1.0.
+[private]
 publish-dry-run:
     cargo publish --dry-run --locked {{ package_dirty }} -p jlreq-core
     cargo publish --dry-run --locked {{ package_dirty }} -p jlreq --config .cargo/initial-release-patch.toml
     cargo publish --dry-run --locked {{ package_dirty }} -p jlreq-conformance --config .cargo/initial-release-patch.toml
 
 # Run layout tests with the direct lower bounds and a compatible ICU4X release.
+[private]
 dependency-versions:
     cargo run --quiet --locked -p xtask -- dependency-versions
 
 # Compile no-default, every individual feature, and representative feature pairs.
+[private]
 feature-matrix: dependency-versions
     cargo hack check --workspace --all-targets --each-feature
     cargo hack check {{ core_crates }} --feature-powerset --depth 2
 
 # Prove that the layout core remains no_std. This is the mechanical half of
 # docs/adr/0001; `just purity` is the declarative half.
+[private]
 no-std:
     rustup target add thumbv7em-none-eabi
     cargo build {{ core_crates }} --target thumbv7em-none-eabi --no-default-features
 
 # Prove the core builds for the browser, which no font- or IO-coupled layout
 # engine can do (docs/adr/0003).
+[private]
 wasm:
     rustup target add wasm32-unknown-unknown
     cargo check {{ core_crates }} --target wasm32-unknown-unknown --no-default-features
@@ -193,6 +194,7 @@ wasm:
 # The sandbox is given the filesystem read-only because two suites read `spec/derived/` and
 # `docs/` to hold the crate against the specification's own generated data. Nothing in the
 # core itself opens a file; `just purity` is what states that.
+[private]
 wasm-run:
     rustup target add wasm32-wasip1
     CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime --dir=/" \
@@ -204,6 +206,7 @@ wasm-run:
 # `fuzz/Cargo.toml` therefore carries the root table as its own `[lints]`, `xtask/tests/fuzz.rs` fails when the two tables differ, and this recipe is what makes the table bind: Clippy over every harness, with warnings denied.
 # It runs the release rust-toolchain.toml pins, as `just lint` does, and not the nightly the harnesses are fuzzed with.
 # The harnesses need nightly only for the flags cargo-fuzz compiles them with, and a lint a later nightly brings would turn this red with nothing in the tree changed.
+[private]
 fuzz-clippy:
     cargo clippy --manifest-path fuzz/Cargo.toml --bins -- -D warnings
 
@@ -211,6 +214,7 @@ fuzz-clippy:
 # and the handwritten SFNT table readers separately under libFuzzer. Each target is its own
 # failure domain, so a budget spent on one is not spent on another. Curated seeds are copied
 # below target/ so a run never dirties the source tree.
+[private]
 fuzz-check:
     cargo test --locked -p xtask --test rust_source --test workflow_corpus
     just _fuzz-target composition 30
@@ -224,6 +228,7 @@ fuzz-check:
     just _fuzz-target workflow 30
 
 # Run the extended layout check for 15 minutes without starting the other targets.
+[private]
 fuzz-layout:
     just _fuzz-target high_level_layout 900
 
@@ -244,6 +249,7 @@ _fuzz-target target seconds: _target-dir
 # tables, test fixtures, xtask, and independent engines are covered by their own gates. The
 # transport regression deliberately kills its stalled synthetic engine, so LLVM may see that
 # one incomplete profile; `all` still rejects a run in which no valid profile can be merged.
+[private]
 coverage: _nextest-leak-fixture
     cargo llvm-cov -p jlreq-core --all-features --ignore-filename-regex '(/src/generated/|/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
@@ -279,27 +285,32 @@ coverage: _nextest-leak-fixture
 # Narrowing it further does not help, which is worth knowing before trying: the seventy
 # tests outside `pipeline::` take eight of those hours on their own. The cost is the
 # interpreter's, spread across the whole crate, not one slow module's.
+[private]
 miri:
     rustup toolchain install {{ nightly }} --component miri
     cargo +{{ nightly }} miri test -p jlreq-core --lib --all-features
     cargo +{{ nightly }} miri test -p jlreq --lib sfnt
 
 # Interpret the selected arithmetic, region, and SFNT tests under the pinned Miri and require every named test to pass.
+[private]
 miri-check:
     cargo run --quiet -p xtask -- miri-check
 
 # Prove the production cost expressions over the admitted shortfall domain with the pinned Z3.
+[private]
 smt:
     cargo run --quiet -p xtask -- smt
 
 # Require the actual solver to prove production and reject a source mutation that removes the squared shortfall.
+[private]
 smt-selftest:
-    cargo nextest run --locked -p xtask --lib --no-tests=fail --ignore-default-filter -- --ignored --exact smt::tests::the_solver_proves_production_and_rejects_a_changed_multiplication
+    cargo run --quiet -p xtask -- test-series smt-selftest
 
 # Shrink each fuzz corpus to the smallest set of inputs that reaches the same coverage.
 #
 # A corpus grows monotonically while fuzzing and most of it is redundant; `cmin` is what
 # keeps the next run's budget spent on new shapes rather than on re-reaching old ones.
+[private]
 fuzz-cmin target: _target-dir
     mkdir -p target/fuzz-corpus/{{ target }}
     cp fuzz/seeds/{{ target }}/* target/fuzz-corpus/{{ target }}/
@@ -309,6 +320,7 @@ fuzz-cmin target: _target-dir
 #
 # A target that has run for hours and reaches one branch is worth knowing about, and nothing
 # else in this workspace can say so: `just coverage` measures the tests.
+[private]
 fuzz-coverage target:
     cargo +{{ nightly }} fuzz coverage {{ target }} target/fuzz-corpus/{{ target }}
     cargo cov -- show target/*/coverage/*/release/{{ target }} \
@@ -320,40 +332,46 @@ fuzz-coverage target:
 #
 # `cargo fuzz fmt` prints the input as the target itself decoded it, so a reproduction can
 # be read before it is run.
+[private]
 fuzz-replay target input:
     cargo +{{ nightly }} fuzz fmt {{ target }} {{ input }}
     cargo +{{ nightly }} fuzz run {{ target }} {{ input }}
 
 # Shrink a crashing input to the smallest one that still crashes.
+[private]
 fuzz-tmin target input:
     cargo +{{ nightly }} fuzz tmin {{ target }} {{ input }}
 
 # Reject std, I/O, and font dependencies in the layout core (docs/adr/0001).
+[private]
 purity:
     cargo run --quiet -p xtask -- purity
 
 # Hold jlreq and jlreq-core to the exact 0.1.0 export surface and all typed Style mappings.
+[private]
 api:
     cargo run --quiet -p xtask -- api
 
 # Before the initial release, hold the local 0.1.0 control in both directions. For every
 # later 0.1.x candidate, additionally compare both public libraries' complete rustdoc APIs
 # with their latest published releases and reject patch-incompatible changes.
+[private]
 semver:
     sh scripts/check-semver.sh
 
 # Require the private implementation modules to follow the one-way architecture in
 # ARCHITECTURE.md.
+[private]
 direction:
     cargo run --quiet -p xtask -- direction
 
-# Read the vendored specification snapshot into spec/derived/. Stage 1 of the pipeline
-# (docs/design/generation.md).
+# Derive the reference tables from the vendored specification.
 derive:
     cargo run --quiet -p xtask -- derive
 
 # Prove that rereading the snapshot would change no byte of spec/derived/. This is the
 # gate; `just derive` is the writer.
+[private]
 derive-check:
     cargo run --quiet -p xtask -- derive --check
 
@@ -364,6 +382,7 @@ generate:
 
 # Prove that regenerating the specification data would change no byte. This is the gate;
 # `just generate` is the writer.
+[private]
 generate-check:
     cargo run --quiet -p xtask -- generate --check
 
@@ -372,15 +391,14 @@ generate-check:
 # document present on disk, which is what anchors the derived files' digest chain to the
 # upstream digests spec/PROVENANCE.toml records; the weaker form would leave that chain a
 # closed loop agreeing with itself.
+[private]
 attest:
     cargo run --quiet -p xtask -- attest --digests
 
 # Check applicable rules and compare every expected response with the Rust engine.
 conform: _sample-engine
     cargo run --quiet -p xtask -- conform --check
-    cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::suite_limits_never_turn_a_prefix_into_a_complete_run
-    cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-conformance -- --exact tests::each_suite_field_rejects_a_wrong_json_type
-    cargo nextest run --locked --no-tests=fail -p jlreq-conformance --bin jlreq-sample-engine -- --exact tests::invalid_paragraph_values_return_the_first_protocol_error
+    cargo run --quiet -p xtask -- test-series conform
     cargo run --quiet -p jlreq-conformance -- run --verbose {{ sample_engine }} crates/jlreq-conformance/suite.ndjson
 
 # Check the full finite domains or repeat one rule with its related products.
@@ -388,85 +406,80 @@ conform-exhaustive rule="":
     cargo run --quiet -p xtask -- conform --exhaustive {{ quote(rule) }}
 
 # Check all 23 style choices and the priority of the two exclusions.
+[private]
 conform-styles:
-    cargo nextest run --release --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact style::tests::product::every_style_has_the_required_outcome
+    cargo run --quiet -p xtask -- test-series conform-styles
 
 # Check both transcriptions, punctuation, word spaces, and digit and unit pairs.
+[private]
 conform-tables:
-    cargo nextest run --locked --no-tests=fail -p jlreq-core --lib -- --ignored --exact spec::tests::tables::every_lookup_matches_both_transcriptions
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test line_end_reduction -- --ignored --exact all_final_dot_pairs
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test word_space_adjustment -- --ignored --exact all_two_space_lines
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test numeric_unit_breaks -- --ignored --exact all_digit_unit_pairs
+    cargo run --quiet -p xtask -- test-series conform-tables
 
 # Check the space after each dividing mark at and around a line break.
+[private]
 conform-sentences:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test sentence_spacing -- --ignored --exact all_sentence_boundaries
+    cargo run --quiet -p xtask -- test-series conform-sentences
 
 # Check the first unused stop and the anchor of each field.
+[private]
 conform-tabs:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test tab_fields -- --ignored --exact all_tab_fields
+    cargo run --quiet -p xtask -- test-series conform-tabs
 
 # Check upright, rotated and horizontal runs at each width.
+[private]
 conform-orientation:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test western_orientation -- --ignored --exact all_western_runs
+    cargo run --quiet -p xtask -- test-series conform-orientation
 
 # Check indivisible ruby groups and readings on either side of a split.
+[private]
 conform-ruby:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test group_ruby -- --ignored --exact all_group_positions
-    cargo nextest run --no-tests=fail -p jlreq-core --test group_ruby -- --exact no_interior_break_can_split_a_group
-    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::checked_ruby_routes_agree_and_propagate_errors
-    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::ruby::source_tests::serial_readings_require_a_nonempty_base_inside_the_line
-    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::ruby::source_tests::both_roles_keep_the_slots_of_each_source_in_both_modes
-    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::phonetic_overrides_cannot_hide_a_base_outside_the_line
-    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::suppressed_spaces_keep_the_reading_clearance_for_each_ruby_kind
-    cargo nextest run --no-tests=fail -p jlreq-core --lib -- --exact pipeline::tests::ruby::joint_duplicate_ruby_shares_clearance_without_losing_attachments
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test ruby_runs -- --ignored --exact all_ruby_runs
+    cargo run --quiet -p xtask -- test-series conform-ruby
 
 # Check every measured warichu split and declared furiwake subline in the finite grid.
+[private]
 conform-sublines:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test parallel_sublines -- --ignored --exact all_sublines
+    cargo run --quiet -p xtask -- test-series conform-sublines
 
 # Check the first-line indent and alignment on both sides of a mandatory break.
+[private]
 conform-alignment:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test paragraph_alignment -- --ignored --exact all_indented_lines
+    cargo run --quiet -p xtask -- test-series conform-alignment
 
 # Check every solid or open site in one to seven jidori characters.
+[private]
 conform-jidori:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test jidori_spacing -- --ignored --exact all_jidori_runs
+    cargo run --quiet -p xtask -- test-series conform-jidori
 
 # Check each dot, script and reference mark in both writing modes.
+[private]
 conform-marks:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test annotation_geometry -- --ignored --exact all_annotation_cells
+    cargo run --quiet -p xtask -- test-series conform-marks
 
 # Check all four stages of inter-character space expansion.
+[private]
 conform-expansion:
-    cargo nextest run --release --no-tests=fail -p jlreq-core --test expansion_stages -- --ignored --exact all_expansion_stages
+    cargo run --quiet -p xtask -- test-series conform-expansion
 
 # Compare each measure and document across all six pairs of built engines.
 conform-documents:
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_measurements_match_all_six_pairs
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --test-threads=1 --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol wire_document_
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact wire_document_refuses_a_fitting_paragraph_after_eight_million_inspections
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_sample
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_haskell
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_through_the_widow_budget
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_recovery_after_refusal
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_ocaml_search_limits
-    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test builtin_protocol -- --ignored --exact document_limits_match_racket
-    cargo nextest run --release --locked --no-tests=fail -p jlreq-conformance --test behavior_lock -- --ignored --exact document_limits_match_the_recorded_engine_responses
+    JLREQ_DOCUMENT_PEERS="{{ document_peers }}" cargo run --quiet -p xtask -- test-series document-peers
+    cargo run --quiet -p xtask -- test-series document-lock
 
 # Hold every Japanese term this repository writes to the specification's own spelling of it,
 # every coinage to a declaration naming what it stands for, and the construct vocabulary to
 # one vocabulary across all the layers that publish it (docs/vocabulary.toml).
+[private]
 vocabulary:
     cargo run --quiet -p xtask -- vocabulary
 
 # Hold the prepared 0.1.0 state without performing publication, reject CRLF in tracked UTF-8
 # files, and reject broken local Markdown links (CONTRIBUTING.md).
+[private]
 repository:
     cargo run --quiet -p xtask -- repository
 
 # Hold every figure and transcription locale a document, data file or source comment restates to the file the tree derives it from, every census table to the census summary, and every path an accepted ADR or design document names to the tree, and refuse a milestone or spec/derived/ table anywhere but docs/generated/engines.md (CONTRIBUTING.md).
+[private]
 facts:
     cargo run --quiet -p xtask -- facts
 
@@ -475,26 +488,31 @@ engines:
     cargo run --quiet -p xtask -- engines
 
 # Prove that rewriting docs/generated/engines.md would change no byte. This is the gate; `just engines` is the writer.
+[private]
 engines-check:
     cargo run --quiet -p xtask -- engines --check
 
 [doc("Prove every Kani harness that the source states, or one part of them such as `2/8`.")]
+[private]
 kani part="":
     cargo run --quiet -p xtask -- kani {{ part }}
 
 # Audit one selected core or tooling proof within fixed cached-container resource limits.
+[private]
 kani-container image harness:
     {{ if os() == "windows" { "Write-Error 'Invoke xtask kani-container directly on Windows; this recipe supports POSIX quoting only.'" } else { "cargo run --quiet -p xtask -- kani-container " + quote(image) + " " + quote(harness) } }}
 
 # Prove and audit the conformance transport's production bounds and completion decisions.
+[private]
 kani-runner:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture" } }}
+    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo run --quiet -p xtask -- test-series kani-runner" } }}
 
 # Kani's first run unpacks its bundle into `kani_bundle` and installs through rustup the nightly toolchain the bundle names in its `rust-toolchain-version`; `cargo kani setup` does both ahead of that run, and a developer needs neither.
 # Release acceptance restores the bundle and reinstalls the toolchain named inside it.
 # Use Linux or macOS for full verification.
 #
 # Put in place the Kani bundle and the toolchain `just kani` proves with.
+[private]
 kani-setup:
     {{ if os() == "windows" { "Write-Output 'SKIPPED kani-setup: Kani does not run on Windows'" } else { "if [ -d " + kani_bundle + " ]; then rustup toolchain install \"$(cat " + kani_bundle + "/rust-toolchain-version)\"; else cargo kani setup; fi" } }}
 
@@ -504,6 +522,7 @@ kani-setup:
 # Full verification calls lean-gate and lean-selftest-gate directly.
 #
 # Build, audit and replay the Lean proofs, hold them to THEOREMS.toml, and hold the Rust functions to their vectors; skips loudly without `lake`.
+[private]
 lean:
     {{ if os() == "windows" { "Write-Output 'SKIPPED lean: the Lean recipes are POSIX shell'" } else { "just _lean" } }}
 
@@ -520,6 +539,7 @@ _lean:
 
 # Build and audit the proofs, regenerate their vectors, and run the vector tests.
 # The opt-in cfg keeps proof data out of packaged crates; mutation recipes also set it.
+[private]
 lean-gate:
     #!/bin/sh
     set -eu
@@ -532,6 +552,7 @@ lean-gate:
     RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" cargo nextest run --target-dir target/lean-vectors -p jlreq-core -p jlreq --lib lean_
 
 # Refine the actual allocator sums, ceiling comparison, and conditional level transition through source-derived typed Lean expressions.
+[private]
 native-sum:
     cargo run --quiet -p xtask -- native-sum
 
@@ -539,6 +560,7 @@ native-sum:
 # The audit exits 1 when any declaration of the library rests on an axiom other than propext, Classical.choice and Quot.sound, or an exported theorem's conclusion binds a hypothesis no witness applies, and names each on standard error.
 #
 # Build the Lean library and both executables, and write the axiom audit's report to target/lean/audit.tsv.
+[private]
 lean-audit: _target-dir
     cd proofs/lean && lake build
     mkdir -p target/lean
@@ -548,12 +570,14 @@ lean-audit: _target-dir
 # Each file is named for the Rust function whose model it evaluates, and a test beside that function reads it (proofs/lean/README.md).
 #
 # Evaluate the proved models over their fixed inputs and write the vectors into proofs/lean/vectors, where they are committed.
+[private]
 lean-vectors:
     cd proofs/lean && lake exe jlreq-oracle vectors
 
 # This is the gate; `just lean-vectors` is the writer.
 #
 # Write the vectors again under target/lean/vectors and require the committed ones to be the same files, byte for byte.
+[private]
 lean-vectors-check: _target-dir
     rm -rf target/lean/vectors
     cd proofs/lean && lake exe jlreq-oracle ../../target/lean/vectors
@@ -563,6 +587,7 @@ lean-vectors-check: _target-dir
 # The canary builds into target/lean-canary, and the audit reads it from there.
 #
 # Build the audit's canary and require the audit to reject each of its three theorems, each for its own reason; skips loudly without `lake`.
+[private]
 lean-selftest:
     {{ if os() == "windows" { "Write-Output 'SKIPPED lean-selftest: the Lean recipes are POSIX shell'" } else { "just _lean-selftest" } }}
 
@@ -578,59 +603,55 @@ _lean-selftest:
     just lean-selftest-gate
 
 # Require the Lean canary to fail for the intended reason.
+[private]
 lean-selftest-gate: _target-dir
-    #!/bin/sh
-    set -eu
-    (cd proofs/lean-canary && lake build)
-    (cd proofs/lean && lake build jlreq-audit)
-    status=0
-    (cd proofs/lean && LEAN_PATH={{ quote(justfile_directory() / "target/lean-canary/lib/lean") }} lake exe jlreq-audit Canary) > target/lean-canary/audit.tsv 2> target/lean-canary/audit.err || status=$?
-    cat target/lean-canary/audit.err
-    if [ "$status" -ne 1 ]; then
-        echo "lean-selftest: the audit exited $status over the canary, where a rejection exits 1" >&2
-        exit 1
-    fi
-    grep -qx 'jlreq-audit: REJECT Canary.unfinished: sorryAx (an unfinished proof)' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem proved with sorry' >&2; exit 1; }
-    grep -q '^jlreq-audit: REJECT Canary.compiled: Canary.compiled._native.native_decide.* (trust in compiled code)$' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem proved with native_decide' >&2; exit 1; }
-    grep -qx 'jlreq-audit: REJECT Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)' target/lean-canary/audit.err || { echo 'lean-selftest: the audit did not reject the theorem with a hypothesis inside its conclusion' >&2; exit 1; }
-    echo 'lean-selftest: the audit rejects the canary theorem proved with sorry, the one proved with native_decide and the one with a hypothesis inside its conclusion'
+    cargo run --quiet -p xtask -- lean-selftest
 
 # Report source comments that violate docs/design/comments.md.
+[private]
 comments:
     cargo run --quiet -p xtask -- comments
 
 # Spell-check the repository.
+[private]
 typos:
     typos
 
 # Check every commit from the selected base through the branch head.
 # Provide an explicit local base in a checkout without origin.
+[private]
 committed base="origin/main" head="HEAD":
     {{ if base == "" { "echo 'SKIPPED committed: no base, so no range of commits to check'" } else { "committed " + quote(base + ".." + head) } }}
 
 # Check dependency advisories, bans, licenses, and sources.
+[private]
 deny:
     cargo run --quiet -p xtask -- deny
 
 # Reject unused, misplaced, and unlinked Cargo dependencies or source files.
+[private]
 shear:
     cargo shear --deny-warnings
 
 # Check REUSE/SPDX compliance.
+[private]
 reuse:
     uvx --with charset-normalizer==3.4.9 reuse==6.2.0 --no-multiprocessing lint
 
 # Validate GitHub Actions workflows.
+[private]
 actionlint:
     actionlint -color
 
 # Validate every repository-owned shell entry point, including release packaging, the census driver and the pre-push hook, which is the one written for bash rather than POSIX sh.
 # Scripts are listed explicitly: the Windows fallback shell does not expand globs, and an unlisted new script failing the gate loudly beats a glob skipping it silently.
+[private]
 shellcheck:
     shellcheck engines/census-all.sh scripts/check-semver.sh scripts/finalize-release.sh scripts/install-rust-mutants.sh scripts/package-binaries.sh scripts/pre-push-check.sh scripts/verify-crates.sh scripts/verify-release-state.sh
 
 # Reject high-severity GitHub Actions and Dependabot security findings without
 # granting the auditor network or repository credentials.
+[private]
 zizmor:
     zizmor --offline --persona regular --min-severity high .
 
@@ -639,6 +660,7 @@ _core-msrv:
     cargo msrv verify --path crates/jlreq-core
 
 # A lint cap hides errors that projects with a path dependency on the core encounter.
+[private]
 msrv $RUSTFLAGS="--cap-lints=warn": _core-msrv
     cargo msrv verify --path crates/jlreq
     cargo msrv verify --path crates/jlreq-conformance
@@ -648,6 +670,7 @@ msrv $RUSTFLAGS="--cap-lints=warn": _core-msrv
 _mutation-install:
     sh scripts/install-rust-mutants.sh
 
+[private]
 mutation-setup: _mutation-install
     cargo fetch --locked
 
@@ -659,20 +682,24 @@ _mutants package shard="" run="":
 _mutants-smoke package base shard="" run="":
     RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" rust-mutants run --package {{ quote(package) }} --changed-from {{ quote(base) }} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }} {{ if run == "" { "" } else { "--run-id " + quote(run) } }}
 
+[private]
 mutants:
     just _mutants jlreq
     just _mutants jlreq-core
     just _mutants jlreq-conformance
 
+# Run mutation tests for changes since the selected base.
 mutants-smoke base:
     just _mutants-smoke jlreq {{ quote(base) }}
     just _mutants-smoke jlreq-core {{ quote(base) }}
     just _mutants-smoke jlreq-conformance {{ quote(base) }}
 
+[private]
 mutants-merge runs output="mutation-report.json":
     rust-mutants merge --runs {{ quote(runs) }} --output {{ quote(output) }}
 
 # Check Rust sources against docs/design/strictness.md and report unfinished core code.
+[private]
 lints:
     cargo run --quiet -p xtask -- lints
 
@@ -686,6 +713,7 @@ lints:
 # Dune creates DUNE_BUILD_DIR itself but refuses to create its parent, so a clean checkout
 # with no `target/` yet (CI, before any cargo build has made one) fails before dune gets a
 # chance to build anything. Creating it first makes this recipe work on its own.
+[private]
 ocaml-build: _target-dir
     mkdir -p {{ DUNE_BUILD_DIR }}
     dune build engines/ocaml
@@ -693,6 +721,7 @@ ocaml-build: _target-dir
 # Build the OCaml engine and run its own unit tests: the startup census of the
 # specification tables, and the cross-check of the English transcription against the
 # Japanese one this engine reads.
+[private]
 ocaml-test: ocaml-build
     dune runtest engines/ocaml
     {{ diffcase_probe }} quick-start/two-lines --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
@@ -700,16 +729,19 @@ ocaml-test: ocaml-build
     {{ diffcase_probe }} 2.5.2/deep-body-before-table --engine {{ ocaml_engine }} --suite crates/jlreq-conformance/suite.ndjson
 
 # Run the complete shared suite against the OCaml engine.
+[private]
 conform-ocaml: ocaml-build
     cargo run --quiet -p jlreq-conformance -- run {{ ocaml_engine }}
 
 # Test the nonempty cumulative OCaml suite through the selected milestone.
+[private]
 ocaml-milestone m: ocaml-test
     just _engine-milestone ocaml {{ quote(m) }}
 
 # Full verification requires the cumulative suite through the OCaml milestone.
+[private]
 ocaml-gate:
-    just ocaml-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/ocaml/milestones/CURRENT)"
+    just ocaml-milestone current
 
 # Build the independent Racket reference engine (engines/racket/README.md).
 #
@@ -719,6 +751,7 @@ ocaml-gate:
 # argument-free, path-free executable docs/design/conformance.md's runner contract
 # requires — `raco distribute` is deliberately not in the chain, because there is no
 # runtime-path file left for it to gather.
+[private]
 build-engine-racket:
     mkdir -p engines/racket/bin
     raco make engines/racket/main.rkt
@@ -730,6 +763,7 @@ build-engine-racket:
 # The tests directory and not the whole engine: `raco test` on a directory runs every
 # module it finds, and running `main.rkt` means starting the NDJSON loop on this
 # terminal's stdin.
+[private]
 test-engine-racket: build-engine-racket
     raco test engines/racket/tests
     raco test -s native engines/racket/tests/test-western-ruby.rkt
@@ -737,31 +771,38 @@ test-engine-racket: build-engine-racket
     raco test -s native engines/racket/tests/test-annotation-priority.rkt
 
 # Run the complete shared suite against the Racket engine.
+[private]
 conform-racket: build-engine-racket
     cargo run --quiet -p jlreq-conformance -- run {{ racket_engine }}
 
 # Test the nonempty cumulative Racket suite through the selected milestone.
+[private]
 racket-milestone m: test-engine-racket
     just _engine-milestone racket {{ quote(m) }}
 
 # Full verification requires the cumulative suite through the Racket milestone.
+[private]
 racket-gate:
-    just racket-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/racket/milestones/CURRENT)"
+    just racket-milestone current
 
 # Check the Haskell source proofs and reject the changes made by the negative controls.
+[private]
 haskell-proof:
     cargo run --quiet -p xtask -- haskell-proof
 
 # Prove the native OCaml and Racket tab reservation fragments with the pinned Lean kernel.
+[private]
 reference-tab-proof:
     cargo run --quiet -p xtask -- reference-tab-proof
 
 # Build the independent Haskell reference using only the compiler's bundled packages.
+[private]
 haskell-build: _target-dir
     mkdir -p target/haskell/engine
     ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/engine -hidir target/haskell/engine -iengines/haskell/src -o {{ haskell_engine }} engines/haskell/app/Main.hs
 
 # Compile and run the Haskell protocol, specification, and layout checks.
+[private]
 haskell-test: haskell-build
     ghc -fno-code -package-env - -package ghc -XHaskell2010 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists engines/haskell/proof/Main.hs
     mkdir -p target/haskell/test
@@ -769,81 +810,38 @@ haskell-test: haskell-build
     target/haskell/jlreq-haskell-tests {{ haskell_engine }}
 
 # Run the complete public protocol suite against the independent Haskell engine.
+[private]
 conform-haskell: haskell-build
     cargo run --quiet -p jlreq-conformance -- run {{ haskell_engine }}
 
 # Require the cumulative Haskell milestone cases after the engine's own tests.
+[private]
 haskell-milestone m: haskell-test
     just _engine-milestone haskell {{ quote(m) }}
 
 # Run the Haskell milestone this engine claims.
+[private]
 haskell-gate:
-    just haskell-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/haskell/milestones/CURRENT)"
+    just haskell-milestone current
 
 # Compare one census against the independent Haskell engine.
+[private]
 census-haskell kind:
     just census-engine haskell {{ quote(kind) }}
 
-# One value engines/<engine>/engine.toml states.
-# `xtask engines` and `xtask repository` hold every manifest to one `key = "value"` to a line and nothing else, which is the form this reads, so the two readers read the same file the same way.
-[private]
-_manifest engine key:
-    @sed -n 's/^{{ key }} = "\(.*\)"$/\1/p' engines/{{ engine }}/engine.toml | grep . || { echo "engines/{{ engine }}/engine.toml states no {{ key }}" >&2; exit 1; }
-
-# Run the cases of milestones M1 through M<m> against one engine, at the executable its manifest names.
-# The body of every `<engine>-milestone`, which builds and tests the engine first.
-# The milestone files partition the suite, so the selection must find exactly as many cases as it named — an identifier matching nothing (a typo, or a case renamed in the suite) would otherwise shrink the gate without saying so.
-# The selection is written under target/<engine>-milestone/, and nothing reads it but the run that just wrote it.
+# Run the protocol and cumulative cases in their original suite order.
 [private]
 _engine-milestone engine m: _target-dir
-    #!/bin/sh
-    set -eu
-    engine={{ quote(engine) }}
-    milestone={{ quote(m) }}
-    case $milestone in
-        '' | *[!0-9]*) echo "a milestone is a number, and $milestone is not one" >&2; exit 2 ;;
-    esac
-    if [ "$milestone" -eq 0 ]; then
-        echo 'a required engine suite must select at least one milestone' >&2
-        exit 1
-    fi
-    executable=$(just _manifest "$engine" executable)
-    JLREQ_TEST_ENGINE="$PWD/$executable" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_
-    directory=target/$engine-milestone
-    mkdir -p "$directory"
-    : > "$directory/ids.txt"
-    i=1
-    while [ "$i" -le "$milestone" ]; do
-        sed -e 's/#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e 's|.*|"id":"&",|' "crates/jlreq-conformance/milestones/M$i.ids" >> "$directory/ids.txt"
-        i=$((i + 1))
-    done
-    test -s "$directory/ids.txt"
-    grep -F -f "$directory/ids.txt" crates/jlreq-conformance/suite.ndjson > "$directory/suite.ndjson"
-    test "$(wc -l < "$directory/ids.txt")" -eq "$(wc -l < "$directory/suite.ndjson")" || { echo "a milestone identifier names no case in the built-in suite" >&2; exit 1; }
-    cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson"
+    cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}
 
 # Run each installed reference engine as a convenience during development.
-# Both required stages use the named gates directly.
 conform-engines:
     {{ if os() == "windows" { "Get-ChildItem engines/*/engine.toml | ForEach-Object { Write-Output ('SKIPPED ' + $_.Directory.Name + ': the engine recipes are POSIX shell') }" } else { "just _conform-engines" } }}
 
 # Report which stage needs a missing toolchain.
 [private]
 _conform-engines:
-    #!/bin/sh
-    set -eu
-    for manifest in engines/*/engine.toml; do
-        engine=${manifest#engines/}
-        engine=${engine%/engine.toml}
-        toolchain=$(just _manifest "$engine" toolchain)
-        gate=$(just _manifest "$engine" gate)
-        stage=$(just _manifest "$engine" verification_stage)
-        if command -v "$toolchain" > /dev/null 2>&1; then
-            just "$gate"
-        else
-            echo "SKIPPED $gate: no $toolchain on PATH (required by just $stage)"
-        fi
-    done
+    cargo run --quiet -p xtask -- available-engines
 
 # Explain one conformance case's difference field by field, which `DIFF <case-id>` does
 # not. The comparison is structural, so a key order is never reported and a missing key
@@ -856,35 +854,22 @@ _conform-engines:
 #
 # POSIX shell only, like every recipe in this block.
 #
-# Explain one case's difference by JSON path; exits 1 when the answers differ.
-diffcase case *arguments: ocaml-build
-    cargo build --quiet -p jlreq-conformance --bins
+# Show which JSON paths differ between the two engines for one case.
+diffcase case *arguments: ocaml-build _sample-engine
     {{ diffcase_probe }} {{ case }} --engine {{ ocaml_engine }} --reference {{ sample_engine }} --suite crates/jlreq-conformance/suite.ndjson {{ arguments }}
 
 # The Rust sample engine every census and probe compares against, where `sample_engine` says.
 # `xtask engines --census-args` names this recipe as the one that builds it.
 [private]
 _sample-engine:
-    cargo build --quiet -p jlreq-conformance --bins
+    cargo build --quiet -p jlreq-conformance --bins --target-dir target
 
 # The selected manifest names the build recipe and executable.
 # The OCaml probe supplies the common request stream.
 # Compare responses by request ID and retain each mismatch with its first differing field.
+[private]
 census-engine engine kind: ocaml-build _sample-engine
-    #!/bin/sh
-    set -eu
-    engine={{ quote(engine) }}
-    kind={{ quote(kind) }}
-    build=$(just _manifest "$engine" build)
-    executable=$(just _manifest "$engine" executable)
-    just "$build"
-    selected="{{ census_dir }}/selected/$engine"
-    mkdir -p "$selected"
-    requests="$selected/$kind.requests.ndjson"
-    {{ census_probe }} generate "$kind" > "$requests"
-    "$executable" < "$requests" > "$selected/$kind.$engine.raw"
-    {{ sample_engine }} < "$requests" > "$selected/$kind.rust.raw"
-    cargo run --quiet -p xtask -- census "$requests" "$selected/$kind.rust.raw" "$selected/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff"
+    cargo run --quiet -p xtask -- census-engine {{ quote(engine) }} {{ quote(kind) }} {{ quote(census_probe) }}
 
 # Compare the OCaml engine with the Rust sample engine.
 census kind:
@@ -894,10 +879,12 @@ census kind:
 # single scalar over a sequence, then an empty Remarks cell, then document order.
 #
 # Print the representative code point a census addresses each character class by, as TSV.
+[private]
 census-classes: ocaml-build
     {{ census_probe }} classes
 
 # Compare the Racket engine with the Rust sample engine.
+[private]
 census-racket kind:
     just census-engine racket {{ quote(kind) }}
 
@@ -912,6 +899,7 @@ census-all: _target-dir
     cargo run --quiet -p xtask -- census-all {{ census_probe }} {{ census_summary }} --build
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
+[private]
 design: purity api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments lints
     @echo "design gates passed"
 
@@ -935,5 +923,6 @@ _clean-tree:
     test -z "$(git status --porcelain --untracked-files=no)" || { echo "a release check requires a clean tracked tree" >&2; exit 1; }
 
 [doc("Check the archives that `just package` wrote and the release state.")]
+[private]
 release-candidate: _clean-tree publish-dry-run
     sh scripts/verify-release-state.sh

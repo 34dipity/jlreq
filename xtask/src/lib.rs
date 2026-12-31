@@ -49,6 +49,7 @@ mod inventory;
 mod kani;
 mod kani_container;
 mod lean;
+mod lean_canary;
 pub mod lints;
 mod miri;
 pub mod native_sum;
@@ -67,6 +68,7 @@ mod spacing;
 mod specification;
 pub mod syntax;
 mod terms;
+mod test_series;
 mod vocabulary;
 pub mod workflow;
 pub mod write;
@@ -75,6 +77,7 @@ pub use crate::shared::Gate;
 pub use api::expand_style_answer_helpers;
 pub use miri::TOOLCHAIN as MIRI_TOOLCHAIN;
 pub use process::{clock, command, environment, nextest_leaks};
+pub use test_series::test_commands;
 
 /// Every task, in the order the usage message lists them.
 pub const GATES: &[Gate] = &[
@@ -92,14 +95,19 @@ pub const GATES: &[Gate] = &[
     repository::GATE,
     facts::GATE,
     engines::GATE,
+    engines::commands::AVAILABLE,
+    engines::suite::GATE,
     conform::census::ALL,
+    conform::census::selected::GATE,
     conform::census::GATE,
     conform::census::IDS,
     kani::GATE,
     kani_container::GATE,
     lean::GATE,
+    lean_canary::GATE,
     miri::GATE,
     smt::GATE,
+    test_series::GATE,
     native_sum::GATE,
     haskell_proof::GATE,
     reference_tab_proof::GATE,

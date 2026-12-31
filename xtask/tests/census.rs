@@ -512,6 +512,110 @@ fn a_second_census_cannot_overwrite_an_active_run() {
 }
 
 #[test]
+fn selected_census_respects_an_interrupted_comparison_and_its_recovery() {
+    let fixture = write::Scratch::empty("selected-recovery").expect("empty fixture");
+    let selected = fixture.path().join("target/census/selected/haskell");
+    let marker = selected.join("running");
+    let recovery = selected.join("recovering");
+    write::directory(&recovery).expect("reserve Haskell for recovery");
+    let run = || {
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .current_dir(fixture.path())
+            .args(["census-engine", "haskell", "kind01", "./missing-probe"])
+            .output()
+            .expect("selected census")
+    };
+    let blocked = run();
+    assert_eq!(blocked.status.code(), Some(1));
+    assert!(
+        diagnostic(&blocked)
+            .expect("reason")
+            .contains("target/census/selected/haskell/recovering")
+    );
+    assert!(!marker.try_exists().expect("marker state"));
+    write::file(&marker, b"interrupted").expect("prior run");
+    let occupied = run();
+    assert_eq!(occupied.status.code(), Some(1));
+    assert!(
+        diagnostic(&occupied)
+            .expect("reason")
+            .contains("target/census/selected/haskell/running")
+    );
+    assert_eq!(fs::read(&marker).expect("marker intact"), b"interrupted");
+}
+
+#[test]
+fn a_selected_comparison_requires_two_engines_and_preserves_the_full_capture() {
+    let (code, message) = select_one_group().expect("one census group");
+    assert_eq!(code, Some(1));
+    assert!(message.contains("Haskell duplicates Rust"));
+}
+
+fn select_one_group() -> io::Result<(Option<i32>, String)> {
+    let scratch = write::Scratch::empty("one-census-engine")?;
+    let root = scratch.path();
+    let bin = root.join("bin");
+    let target = root.join("target");
+    let full = target.join("census/kind01.requests.ndjson");
+    for path in [
+        &bin,
+        &target.join("census"),
+        &target.join("debug"),
+        &target.join("haskell"),
+    ] {
+        write::directory(path)?;
+    }
+    write::file(&full, b"full corpus\n")?;
+    executable(
+        &bin.join("just"),
+        "#!/bin/sh\ntest \"$1\" = haskell-build\n",
+    )?;
+    executable(
+        &root.join("probe"),
+        "#!/bin/sh\nset -eu\ncase $1 in\n\
+        kinds) printf 'kind%02d\\n' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 ;;\n\
+        generate) cat requests ;;\n*) exit 2 ;;\nesac\n",
+    )?;
+    let requests = envelope("a", "request", "{}");
+    let responses = envelope("a", "response", r#"{"advance":1}"#);
+    write::file(&root.join("requests"), requests.as_bytes())?;
+    write::file(&root.join("answers"), responses.as_bytes())?;
+    let script = "#!/bin/sh\ncat > /dev/null\ncat answers\n";
+    let peer = target.join("haskell/jlreq-engine-haskell");
+    executable(&target.join("debug/jlreq-sample-engine"), script)?;
+    executable(&peer, script)?;
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+        &environment("PATH").unwrap_or_default(),
+    )))
+    .map_err(io::Error::other)?;
+    let run = |kind: &str| {
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .current_dir(root)
+            .env("PATH", &path)
+            .args(["census-engine", "haskell", kind, "./probe"])
+            .output()
+    };
+    let duplicate = run("kind01")?;
+    executable(&peer, "#!/bin/sh\nset -eu\ncat > /dev/null\ncat answers\n")?;
+    ensure_eq!(run("absent")?.status.code(), Some(1));
+    let result = run("kind01")?;
+    ensure!(result.status.success(), "{}", diagnostic(&result)?);
+    let selected = target.join("census/selected/haskell");
+    ensure_eq!(
+        fs::read_to_string(selected.join("kind01.requests.ndjson"))?,
+        requests
+    );
+    for label in ["rust", "haskell"] {
+        ensure_eq!(
+            fs::read_to_string(selected.join(format!("kind01.{label}.raw")))?,
+            responses
+        );
+    }
+    ensure_eq!(fs::read_to_string(full)?, "full corpus\n");
+    Ok((duplicate.status.code(), diagnostic(&duplicate)?))
+}
+
+#[test]
 fn a_copied_engine_cannot_supply_two_census_labels() -> io::Result<()> {
     let census = Census::new("exit 2")?;
     let root = census.root.path();

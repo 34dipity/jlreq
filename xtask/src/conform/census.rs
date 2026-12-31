@@ -16,6 +16,7 @@ mod engines;
 mod groups;
 mod report;
 mod revision;
+pub(crate) mod selected;
 
 use engines::parse as engines;
 use groups::{capture, kinds};
@@ -322,14 +323,7 @@ fn build(source: &str) -> io::Result<Vec<String>> {
     engines::selection(&format!("{OUTPUT}/engines.txt"))
 }
 
-fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
-    let [probe, published, arguments @ ..] = arguments else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: census-all PROBE SUMMARY (--build | --engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
-        ));
-    };
-    let output = Path::new(OUTPUT);
+fn reserve(output: &Path) -> io::Result<write::Reservation> {
     let reservation = write::Reservation::acquire(output.join("running"))?;
     let recovery = output.join("recovering");
     if recovery.try_exists()? {
@@ -338,6 +332,18 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
             recovery.display()
         )));
     }
+    Ok(reservation)
+}
+
+fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [probe, published, arguments @ ..] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census-all PROBE SUMMARY (--build | --engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
+        ));
+    };
+    let output = Path::new(OUTPUT);
+    let reservation = reserve(output)?;
     write::file(&output.join(RUN_REPORT), b"Census incomplete.\n")?;
     write::file(&output.join(SUMMARY), b"")?;
     let source = revision(Path::new("."))?;
@@ -389,6 +395,17 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::{BTreeSet, PROTOCOL, SPECIFICATION, compare, io, write};
+
+    #[test]
+    fn single_comparisons_reject_unknown_engines_before_starting_a_probe() {
+        let gate = crate::gate("census-engine");
+        assert_eq!(gate.map(|g| g.name), Some("census-engine"));
+        let run = gate.expect("census comparison").run;
+        let args = ["unknown-engine", "simple", "unavailable-probe"].map(str::to_owned);
+        let error = run(&args).expect_err("engine without a manifest");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("unknown-engine"));
+    }
 
     fn answer(id: &str, advances: [u32; 2]) -> String {
         format!(

@@ -806,9 +806,10 @@ fn requires_success(job: &Job<'_>, name: &str, dependency: &str) -> bool {
 
 /// The recipes every engine is run through, whichever engine it is.
 ///
-/// `_manifest` is how a recipe reads one value of a manifest, `_engine-milestone` runs a cumulative suite and `census-engine` one census, and the sample engine's own recipe is what `engines --census-args` names for it.
+/// The optional sweep checks installed tools and the milestone runner checks each selected suite.
+/// The census compares a reference implementation with the sample engine.
 const ENGINE_RECIPES: [&str; 4] = [
-    "_manifest",
+    "_conform-engines",
     "_engine-milestone",
     "census-engine",
     engines::SAMPLE.build,
@@ -830,21 +831,10 @@ fn runs_engine_suite(justfile: &str, manifest: &Manifest) -> bool {
     let gate = body(&format!("{}:", manifest.gate));
     let milestone = body(&format!("{name}-milestone m: {}", manifest.test));
     let runner = body("_engine-milestone engine m: _target-dir");
-    let list = format!(
-        r#""{}/M$i.ids" >> "$directory/ids.txt""#,
-        engines::MILESTONES
-    );
-    gate == [format!(
-        r#"just {name}-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/{name}/milestones/CURRENT)""#
-    )] && milestone == [format!("just _engine-milestone {name} {{{{ quote(m) }}}}")]
+    gate == [format!("just {name}-milestone current")]
+        && milestone == [format!("just _engine-milestone {name} {{{{ quote(m) }}}}")]
         && runner
-            .iter()
-            .any(|line| line.starts_with("sed ") && line.ends_with(&list))
-        && runner.contains(&r#"test -s "$directory/ids.txt""#)
-        && runner.last()
-            == Some(
-                &r#"cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson""#,
-            )
+            == ["cargo run --quiet -p xtask -- engine-milestone {{ quote(engine) }} {{ quote(m) }}"]
 }
 
 /// Require every engine's manifest to name what the tree holds.
@@ -2133,7 +2123,7 @@ mod tests {
                 .cloned()
                 .ok_or_else(|| io::Error::other(format!("the fixture holds no {path}")))
         };
-        let justfile = "_manifest engine key:\n_engine-milestone engine m:\ncensus-engine engine kind:\n\
+        let justfile = "_conform-engines:\n_engine-milestone engine m:\ncensus-engine engine kind:\n\
                         a-build:\na-test:\na-gate:\ncensus-a kind:\nb-build:\nlocal-check: a-gate b-gateway\n";
         let manifests = [
             engine("a", Locale::Japanese, vec![Locale::English]),
@@ -2317,12 +2307,11 @@ mod tests {
                 (gate.as_str(), "    @echo "),
                 (gate.as_str(), "    true # "),
                 (milestone.as_str(), "    just _engine-milestone other "),
-                ("M$i.ids", "M1.ids"),
-                ("M$i.ids", "M$milestone.ids"),
-                ("test -s \"$directory/ids.txt\"", "true"),
+                ("-milestone current", "-milestone 0"),
+                ("-- engine-milestone ", "-- inoperative "),
                 (
-                    "    cargo run --quiet -p jlreq-conformance -- run \"$executable\"",
-                    "    true # ",
+                    "{{ quote(engine) }} {{ quote(m) }}",
+                    "{{ quote(m) }} {{ quote(engine) }}",
                 ),
             ] {
                 let changed = justfile.replace(before, after);
