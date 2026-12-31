@@ -736,3 +736,29 @@ fn every_checked_crate_and_binary_uses_the_workspace_version() {
     assert!(source.contains("subject-path: target/dist/*.crate\n"));
     assert!(source.contains("sbom-path: target/dist/jlreq-${{ steps.candidate.outputs.version }}-${{ matrix.target }}.cdx.json"));
 }
+
+#[test]
+fn a_candidate_must_come_from_main_before_the_workflow_runs_it() {
+    let workflow = read(".github/workflows/release.yml").expect("read the publication workflow");
+    let (checkout, rest) = workflow
+        .split_once("rustup toolchain install")
+        .expect("install Rust after checkout");
+    for check in [
+        r#"test "$GITHUB_REF" = refs/heads/main"#,
+        r#"test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT""#,
+        r#"git merge-base --is-ancestor "$CANDIDATE_COMMIT" refs/remotes/origin/main"#,
+    ] {
+        assert!(checkout.contains(check));
+    }
+    let (before, _) = rest
+        .split_once("actions/download-artifact@")
+        .expect("download checked archives");
+    for check in [
+        "cargo pkgid --locked -p xtask",
+        r#"test "$(jq -r .head_branch <<<"$run")" = main"#,
+        r#"test "$(jq -r .event <<<"$run")" = workflow_dispatch"#,
+        r#"test "$(jq -r .head_repository.full_name <<<"$run")" = "$GITHUB_REPOSITORY""#,
+    ] {
+        assert!(before.contains(check));
+    }
+}
