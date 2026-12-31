@@ -460,6 +460,70 @@ fn the_reader_matrix_adds_the_remaining_parts_only_for_coverage() {
 }
 
 #[test]
+fn the_hosted_report_requires_every_reader_profile() {
+    let source = read(RELEASE_CHECK).expect("read the release workflow");
+    let workflow = Workflow::parse(&source);
+    let job = |name: &str| {
+        workflow
+            .jobs()
+            .iter()
+            .find(|job| job.name() == name)
+            .expect("coverage job")
+    };
+    let reader = "contains(format(' {0} ', matrix.recipes), ' coverage ')";
+    let steps = job("gates").steps();
+    let run = steps
+        .iter()
+        .find(|step| {
+            step.value("run").as_deref()
+                == Some("opam exec -- just _coverage-readers \"$PART\" 12\ngit diff --exit-code")
+        })
+        .expect("run each reader part");
+    assert_eq!(run.value("if").as_deref(), Some(reader));
+    assert_eq!(run.value("PART").as_deref(), Some("${{ matrix.reader }}"));
+    assert_eq!(run.value("continue-on-error"), None);
+    let upload = job("gates")
+        .using("actions/upload-artifact@")
+        .find(|step| step.value("if").as_deref() == Some(reader))
+        .expect("save the profile");
+    assert_eq!(
+        upload.value("name").as_deref(),
+        Some("reader-profile-${{ matrix.reader }}")
+    );
+    assert_eq!(
+        upload.value("path").as_deref(),
+        Some("target/llvm-cov-target/readers-*.profraw")
+    );
+    assert_eq!(upload.value("if-no-files-found").as_deref(), Some("error"));
+    let download = job("coverage")
+        .using("actions/download-artifact@")
+        .next()
+        .expect("collect profiles");
+    assert_eq!(
+        download.value("pattern").as_deref(),
+        Some("reader-profile-*")
+    );
+    assert_eq!(
+        download.value("path").as_deref(),
+        Some("target/reader-parts")
+    );
+    assert_eq!(download.value("merge-multiple").as_deref(), Some("true"));
+    let combined = job("coverage")
+        .steps()
+        .iter()
+        .find(|step| {
+            step.value("run").as_deref() == Some("just _coverage-combined 12\ngit diff --exit-code")
+        })
+        .expect("one combined report");
+    for step in [upload, download, combined] {
+        assert_eq!(step.value("continue-on-error"), None);
+    }
+    for step in [download, combined] {
+        assert_eq!(step.value("if"), None);
+    }
+}
+
+#[test]
 fn the_release_workflow_proves_every_part_of_the_kani_harnesses() {
     let source = read(RELEASE_CHECK).expect("the release workflow is readable");
     let workflow = Workflow::parse(&source);
