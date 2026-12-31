@@ -139,7 +139,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### 描画に使う値
 
 レンダラーは`draw_origin`を起点に、`font_size`と`variations`に従って字形を描きます。
-`font_size_26_6`は文字サイズを64分の1単位の整数で返します。
+`font_size_26_6()`はブロック軸方向の文字サイズを`BlockExtent`で返します。
+`glyph.font_size_26_6().units()`は文字サイズを64倍した整数を返します。
 `FontResource::synthesis`は合成した太さと傾きを示します。
 合成を適用した後、`transform`で縦書きの回転や縦中横の座標変換を適用します。
 
@@ -323,8 +324,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### キャレットと選択範囲
 
-`hit_test`は`(byte_offset, affinity)`を返します。
-`caret_rect`には両方の値を渡します。
+`hit_test`は指定した点に最も近いキャレットの位置を`HitTest`で返します。
+`caret_rect`には`hit.byte_offset()`と`hit.affinity()`を渡します。
 `Affinity`は折り返し、改行、双方向テキストの境界でキャレットを置く側を決めます。
 
 `next_visual_caret`と`prev_visual_caret`は表示順にキャレットを移します。
@@ -364,7 +365,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### エラーと診断
 
 入力に誤りがある場合や資源の上限に達した場合は、`LayoutError`を返し、組版結果の一部が残ることはありません。
-`code()`で識別子、`message()`で理由、`range()`で該当範囲を確認できます。
+`code()`はエラーの識別子を返します。
+`message()`は説明を、`range()`は原因となるバイト範囲を返します。
+説明や範囲を持たないエラーでは対応するメソッドが`None`を返します。
 グリフの欠落、行のあふれ、段落末の孤立行、未知の書体名は`TextLayout::diagnostics`で確認できます。
 
 [エラーコード一覧](error-codes.md)は、[組版エラー](error-codes.md#composition-errors)と[組版結果に伴う診断](error-codes.md#layout-diagnostics)を区別します。

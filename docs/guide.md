@@ -109,6 +109,8 @@ For clipping and decorations, a rasterizer derives ink bounds from the selected 
 Use `glyph.advance().x()` for the horizontal advance in layout units and `glyph.advance().x_26_6()` for the exact count of sixty-fourths of a unit.
 The same suffix gives exact lengths on rectangles, lines, trims, and regions.
 For example, `trim.amount()` returns an `f32` and `trim.amount_26_6()` returns an `i32`.
+The `glyph.font_size_26_6()` method returns the size along the block axis as a `BlockExtent`.
+Call `glyph.font_size_26_6().units()` for the exact integer count.
 
 ## Coordinate system
 
@@ -222,6 +224,8 @@ Horizontal and vertical results use physical coordinates.
 Latin rotation, upright CJK, and tate-chu-yoko use those coordinates.
 Per-line visual reordering follows [Unicode Standard Annex #9](https://www.unicode.org/reports/tr9/tr9-51.html).
 Hit testing also uses physical coordinates.
+The `hit_test` method returns a `HitTest` value.
+Use `layout.caret_rect(hit.byte_offset(), hit.affinity())` to get the corresponding caret rectangle.
 The caller needs no logical-to-physical conversion for caret and selection rectangles.
 The layout supports visual and line-to-line caret motion with grapheme boundaries.
 It also provides dictionary-backed Japanese word segmentation.
