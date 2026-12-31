@@ -1766,6 +1766,20 @@ fn give_the_windows_documentation_build_its_own_timeout() {
 }
 
 #[test]
+fn give_full_mutation_jobs_six_hours_and_keep_the_merge_limit() {
+    let workflow = read(".github/workflows/mutants.yml").expect("mutation workflow");
+    let jobs = workflow.split_once("\n  full:\n").expect("full job").1;
+    let (full, result) = jobs.split_once("\n  result:\n").expect("result job");
+    for (job, limit) in [(full, "360"), (result, "30")] {
+        let limits = job
+            .lines()
+            .filter(|line| line.trim_start().starts_with("timeout-minutes:"))
+            .collect::<Vec<_>>();
+        assert_eq!(limits, [format!("    timeout-minutes: {limit}")]);
+    }
+}
+
+#[test]
 fn merge_only_the_four_shards_of_each_package() {
     let workflow = read(".github/workflows/mutants.yml").expect("mutation workflow");
     let matrix = bracketed_values(&workflow, "package: ").expect("package matrix");
