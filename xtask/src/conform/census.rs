@@ -214,15 +214,22 @@ fn measure(
     kind: &str,
     columns: &[engines::Engine<'_>],
 ) -> io::Result<(usize, Vec<usize>)> {
-    let source = format!("{root}/{kind}.requests.ndjson");
+    let path = |suffix: &str| {
+        Path::new(root)
+            .join(format!("{kind}.{suffix}"))
+            .into_os_string()
+            .into_string()
+            .map_err(|_| invalid("the census path is not UTF-8".to_owned()))
+    };
+    let source = path("requests.ndjson")?;
     let requests = request_ids(&source)?;
     let mut counts = Vec::new();
     for (first, second) in pairs(columns) {
         let left = first.to_ascii_lowercase();
         let right = second.to_ascii_lowercase();
-        let report = format!("{root}/{kind}.{left}-{right}.diff");
-        let left_file = format!("{root}/{kind}.{left}.raw");
-        let right_file = format!("{root}/{kind}.{right}.raw");
+        let report = path(&format!("{left}-{right}.diff"))?;
+        let left_file = path(&format!("{left}.raw"))?;
+        let right_file = path(&format!("{right}.raw"))?;
         let count = write::comparison(
             Path::new(&report),
             [&source, &left_file, &right_file],
@@ -724,5 +731,16 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn use_native_components_for_a_census_directory_with_a_separator() {
+        let work = write::Scratch::empty("census-paths").expect("census directory");
+        let prefix = format!("{}{}", work.path().display(), std::path::MAIN_SEPARATOR);
+        let error = super::measure(prefix.as_ref(), "missing", &[]).expect_err("no requests");
+        let expected = work.path().join("missing.requests.ndjson");
+        let message = error.to_string();
+        let (path, _) = message.split_once(": ").expect("reported path");
+        assert_eq!(path, expected.display().to_string());
     }
 }
