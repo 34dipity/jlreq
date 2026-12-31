@@ -1626,3 +1626,29 @@ fn give_the_windows_documentation_build_its_own_timeout() {
         ])
     );
 }
+
+#[test]
+fn merge_only_the_four_shards_of_each_package() {
+    let workflow = read(".github/workflows/mutants.yml").expect("mutation workflow");
+    let matrix = bracketed_values(&workflow, "package: ").expect("package matrix");
+    let result = workflow.split_once("\n  result:").expect("result job").1;
+    let packages = result
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix("for package in ")?.strip_suffix("; do"))
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(packages, matrix);
+    let merges = result
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("just mutants-merge "))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        merges,
+        [r#""$GITHUB_RUN_ID-$package-?of4" "mutation-report-$package.json" || status=1"#]
+    );
+    assert!(result.contains("exit \"$status\""));
+    assert!(result.contains("path: mutation-report-*.json"));
+    assert!(result.contains("if-no-files-found: error"));
+}
