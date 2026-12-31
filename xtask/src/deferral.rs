@@ -18,7 +18,7 @@ use crate::shared::{self, array_header, basic_string, before_comment};
 /// The ledger, relative to the workspace root.
 pub(crate) const LEDGER: &str = "docs/conformance-deferrals.toml";
 
-/// The table that says a milestone already has.
+/// An observable rule with a case in the suite.
 const OWNED: &str = "owned";
 
 /// A specification statement that gives editorial guidance rather than a layout result.
@@ -30,19 +30,16 @@ const NON_OBSERVABLE: &str = "non-observable";
 /// The three states the ledger can record, and no others.
 const TABLES: [&str; 3] = [OWNED, EDITORIAL, NON_OBSERVABLE];
 
-/// The three keys a scheduled or owned rule carries.
-const SCHEDULE_KEYS: [&str; 3] = ["rule", "milestone", "why"];
-
-/// A final classification has evidence but deliberately no schedule.
+/// Every entry carries the address and the reason for its classification.
 const CLASSIFICATION_KEYS: [&str; 2] = ["rule", "why"];
 
 /// The vendored primary specification a final classification identifies in its evidence.
 const PRIMARY_SPEC: &str = "spec/snapshot/index.html";
 
-/// One entry of either table: which rule, which milestone, and where it is written.
+/// A classification and its source line.
 #[derive(Debug)]
-pub(crate) struct Deferral {
-    /// Which table wrote it, which is what says whether the milestone is a promise or a record.
+struct Entry {
+    /// The table identifies the classification.
     table: &'static str,
     /// The rule, as a canonical address.
     rule: String,
@@ -56,15 +53,15 @@ pub(crate) struct Ledger {
     /// Whether the file exists at all.
     /// An absent ledger is not an empty one.
     present: bool,
-    /// The entries of both tables, in the order the file writes them.
-    entries: Vec<Deferral>,
+    /// The entries of all three tables, in the order the file writes them.
+    entries: Vec<Entry>,
     /// What the reader could not read, one message per malformed thing.
     problems: Vec<String>,
 }
 
 /// What the cross-file checks compare the ledger against.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Reference<'a> {
+struct Reference<'a> {
     /// Every address the rule inventory names, when it has been generated.
     inventory: Option<&'a BTreeSet<String>>,
     /// Addresses covered by the suite, including the members of each family.
@@ -157,8 +154,7 @@ impl Ledger {
             return Vec::new();
         }
         vec![format!(
-            "{LEDGER}: {count} rule(s) a conformance case covers have no `[[{OWNED}]]` entry, \
-             so nothing says which milestone's cases cover them: {missing:?}",
+            "{LEDGER}: {count} rule(s) with cases have no `[[{OWNED}]]` entry: {missing:?}",
             count = missing.len()
         )]
     }
@@ -188,8 +184,8 @@ impl Ledger {
 }
 
 /// Match each canonical address to the inventory and check the evidence from cases.
-fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
-    let Deferral { table, rule, line } = entry;
+fn examine_entry(entry: &Entry, reference: Reference<'_>) -> Vec<String> {
+    let Entry { table, rule, line } = entry;
     let mut found = Vec::new();
     if !is_address(rule) {
         found.push(format!(
@@ -231,7 +227,7 @@ fn is_address(text: &str) -> bool {
 /// One table of the ledger under construction.
 #[derive(Debug)]
 struct Draft {
-    /// Which of the four tables it is.
+    /// The name of the current table.
     table: &'static str,
     /// The line the table header sits on.
     line: usize,
@@ -239,10 +235,8 @@ struct Draft {
     values: BTreeMap<String, String>,
 }
 
-/// Read the ledger, and complain about anything the schema does not allow.
-///
-/// It reads the four tables this file defines, all with one-line basic strings, and rejects everything else rather than skipping it, because a key this reader passed over in silence would be a key no reviewer was told about.
-fn parse(text: &str) -> (Vec<Deferral>, Vec<String>) {
+/// Read each table as a set of single-line basic strings.
+fn parse(text: &str) -> (Vec<Entry>, Vec<String>) {
     let mut entries = Vec::new();
     let mut problems = Vec::new();
     let mut draft: Option<Draft> = None;
@@ -299,7 +293,7 @@ fn read_key(content: &str, line: usize, draft: Option<&mut Draft>, problems: &mu
         ));
         return;
     };
-    let keys = keys_for(draft.table);
+    let keys = CLASSIFICATION_KEYS;
     if !keys.contains(&key) {
         problems.push(format!(
             "{LEDGER}:{line}: `{key}` is not a key of `[[{table}]]`; the schema is {keys:?} \
@@ -327,19 +321,18 @@ fn read_key(content: &str, line: usize, draft: Option<&mut Draft>, problems: &mu
     }
 }
 
-/// Turn a finished draft into a deferral, or say which key it is missing.
-fn close(draft: Option<Draft>, entries: &mut Vec<Deferral>, problems: &mut Vec<String>) {
+/// Check the evidence before recording a rule.
+fn close(draft: Option<Draft>, entries: &mut Vec<Entry>, problems: &mut Vec<String>) {
     let Some(draft) = draft else { return };
     let line = draft.line;
-    let missing: Vec<&str> = keys_for(draft.table)
+    let missing: Vec<&str> = CLASSIFICATION_KEYS
         .iter()
         .copied()
         .filter(|key| draft.values.get(*key).is_none_or(String::is_empty))
         .collect();
     if !missing.is_empty() {
         problems.push(format!(
-            "{LEDGER}:{line}: this `[[{table}]]` table has no {missing:?}; every entry carries \
-             every entry carries the fields its table schema requires",
+            "{LEDGER}:{line}: `[[{table}]]` has no {missing:?}",
             table = draft.table
         ));
         return;
@@ -365,26 +358,17 @@ fn close(draft: Option<Draft>, entries: &mut Vec<Deferral>, problems: &mut Vec<S
     if let Some(twin) = entries.iter().find(|entry| entry.rule == rule) {
         problems.push(format!(
             "{LEDGER}:{line}: rule `{rule}` is already named on line {first}, under \
-             `[[{first_table}]]`; one rule is covered by one milestone or waits on one, and \
-             two entries are two answers to the question of when it is covered",
+             `[[{first_table}]]`",
             first = twin.line,
             first_table = twin.table
         ));
         return;
     }
-    entries.push(Deferral {
+    entries.push(Entry {
         table: draft.table,
         rule,
         line,
     });
-}
-
-fn keys_for(table: &str) -> &'static [&'static str] {
-    if matches!(table, EDITORIAL | NON_OBSERVABLE) {
-        &CLASSIFICATION_KEYS
-    } else {
-        &SCHEDULE_KEYS
-    }
 }
 
 #[cfg(test)]
@@ -399,12 +383,10 @@ mod tests {
 # A comment, and a `[[owned]]` inside it is prose.
 [[owned]]
 rule = "3.1.9"
-milestone = "M2"
 why = "The amount at the line end is another rule's answer."
 
 [[owned]]
 rule = "B.2#3"
-milestone = "M1"
 why = "Two conditional spaces rather than one amount."
 "#;
 
@@ -425,7 +407,6 @@ why = "Two conditional spaces rather than one amount."
         let ledger = Ledger::of(
             r#"[[owned]]
 rule = "3.1.9"
-milestone = "M2"
 why = "A case exercises the rule."
 [[editorial]]
 rule = "B.2#3"
@@ -460,7 +441,7 @@ why = "See the advice in spec/snapshot/index.html."
     }
 
     #[test]
-    fn a_non_observable_rule_is_accounted_for_without_being_deferred() {
+    fn a_non_observable_rule_cannot_also_have_a_case() {
         let source = r#"
 [[non-observable]]
 rule = "3.1.9"
@@ -528,33 +509,49 @@ why = "This is advice for the author rather than a layout result."
     }
 
     #[test]
-    fn the_schema_is_the_three_keys_and_nothing_else() {
+    fn all_categories_use_just_the_address_and_reason() {
+        for table in super::TABLES {
+            let entry =
+                format!("[[{table}]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n");
+            assert!(parse(&entry).1.is_empty());
+            let scheduled = format!("{entry}milestone = \"M2\"\n");
+            assert!(
+                parse(&scheduled)
+                    .1
+                    .iter()
+                    .any(|message| message.contains("`milestone` is not a key"))
+            );
+        }
+    }
+
+    #[test]
+    fn the_reader_rejects_missing_repeated_and_unknown_keys() {
         let cases = [
             ("rule = \"3.1.9\"\n", "sits outside"),
             ("[[owned]]\nrule = \"3.1.9\"\n", "has no"),
             (
-                "[[pending]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\n",
+                "[[pending]]\nrule = \"3.1.9\"\nwhy = \"a\"\n",
                 "is not a table this file has",
             ),
             (
-                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\nnote = \"b\"\n",
+                "[[owned]]\nrule = \"3.1.9\"\nwhy = \"a\"\nnote = \"b\"\n",
                 "is not a key of",
             ),
             (
-                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = 3\n",
+                "[[owned]]\nrule = \"3.1.9\"\nwhy = 3\n",
                 "not a one-line basic string",
             ),
             (
-                "[[owned]]\nrule = \"3.1.9\"\nrule = \"B.2#3\"\nmilestone = \"M1\"\nwhy = \"a\"\n",
+                "[[owned]]\nrule = \"3.1.9\"\nrule = \"B.2#3\"\nwhy = \"a\"\n",
                 "written twice",
             ),
             (
-                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\n\
-                 [[owned]]\nrule = \"3.1.9\"\nmilestone = \"M2\"\nwhy = \"b\"\n",
+                "[[owned]]\nrule = \"3.1.9\"\nwhy = \"a\"\n\
+                 [[owned]]\nrule = \"3.1.9\"\nwhy = \"b\"\n",
                 "is already named",
             ),
             (
-                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M0\"\nwhy = \"a\"\n\
+                "[[owned]]\nrule = \"3.1.9\"\nwhy = \"a\"\n\
                  [[editorial]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n",
                 "is already named on line 1, under `[[owned]]`",
             ),
@@ -580,11 +577,12 @@ why = "This is advice for the author rather than a layout result."
     }
 
     #[test]
-    fn a_covered_rule_no_milestone_owns_is_credited_to_nobody() {
+    fn a_covered_rule_requires_an_entry() {
         let found = examine(&Ledger::of(LEDGER), &BTreeSet::from(["B.1@cl-05,cl-05"]));
         assert!(
-            found.iter().any(|message| message
-                .contains("have no `[[owned]]` entry, so nothing says which milestone")),
+            found
+                .iter()
+                .any(|message| message.contains("have no `[[owned]]` entry")),
             "{found:#?}"
         );
     }
