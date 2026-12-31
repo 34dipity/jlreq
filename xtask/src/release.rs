@@ -3,6 +3,8 @@
 
 //! Keep release preparation and the checks before publication on the same workspace version.
 
+pub(crate) mod notes;
+
 pub(crate) const PRODUCTS: [&str; 3] = ["jlreq-core", "jlreq", "jlreq-conformance"];
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -27,4 +29,16 @@ pub(crate) fn valid_date(date: &str) -> bool {
         _ => return false,
     };
     parts.next().is_none() && year >= 2000 && (1..=days).contains(&day)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn release_notes_rejects_bad_arguments() {
+        let result =
+            crate::gate("release-notes").map(|gate| (gate.run)(&["2026-02-29".to_owned()]));
+        assert!(
+            matches!(result, Some(Err(error)) if error.kind() == std::io::ErrorKind::InvalidInput)
+        );
+    }
 }
