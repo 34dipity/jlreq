@@ -31,7 +31,13 @@ fn successor(name: &str, body: &str) -> io::Result<String> {
                 return false;
             };
             suffix.starts_with(" superseded ")
-                || prefix.to_ascii_lowercase().contains("superseded by [")
+                || prefix.rsplit_once('[').is_some_and(|(before, label)| {
+                    !label.is_empty()
+                        && before
+                            .trim_end()
+                            .to_ascii_lowercase()
+                            .ends_with("superseded by")
+                })
         })
     });
     let Some(link) = links.next() else {
@@ -248,5 +254,17 @@ mod tests {
         assert_eq!(read(record), body);
         assert_eq!(read("docs/other.md"), "Outside the index.");
         assert!(execute("--write").is_err());
+    }
+
+    #[test]
+    fn a_reference_beside_the_successor_does_not_replace_the_decision() {
+        let chosen = "Superseded by [Current](current.md) after [a review](review.md).";
+        let related = "See [review](review.md) and [Current](current.md) for the record.";
+        let result = super::successor("earlier.md", chosen);
+        assert!(result.is_ok());
+        assert_eq!(result.expect("one successor"), "current.md");
+        assert!(super::successor("earlier.md", related).is_err());
+        let ambiguous = "Superseded by [A](a.md).\nSuperseded by [B](b.md).";
+        assert!(super::successor("earlier.md", ambiguous).is_err());
     }
 }
