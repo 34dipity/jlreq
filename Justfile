@@ -250,15 +250,31 @@ _fuzz-target target seconds: _target-dir
 # transport regression deliberately kills its stalled synthetic engine, so LLVM may see that
 # one incomplete profile; `all` still rejects a run in which no valid profile can be merged.
 [private]
-coverage: _nextest-leak-fixture
+_coverage-base:
     cargo llvm-cov -p jlreq-core --all-features --ignore-filename-regex '(/src/generated/|/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --fail-under-lines 90 --fail-under-regions 85 --summary-only
     cargo llvm-cov -p jlreq-conformance --all-features --exclude-from-report jlreq-core --ignore-filename-regex '(/tests/)' --failure-mode all --fail-under-lines 90 --fail-under-regions 85 --summary-only
-    # Run the native reader proofs once during full verification.
     # Start with a clean profile so earlier runs can't satisfy either threshold.
     cargo llvm-cov clean --workspace
     cargo llvm-cov --locked -p xtask --no-report
+
+[private]
+coverage: _nextest-leak-fixture _coverage-base
     cargo llvm-cov --locked -p xtask --lib --no-report -- --ignored --test-threads=1 --nocapture lean::tests:: haskell_proof::tests:: reference_tab_proof::tests::
+    just _coverage-report
+
+[private]
+_coverage-readers part total:
+    cargo llvm-cov clean --workspace
+    cargo run --quiet --locked -p xtask -- reader-coverage run {{ quote(part) }} {{ quote(total) }}
+
+[private]
+_coverage-combined total: _nextest-leak-fixture _coverage-base
+    cargo run --quiet --locked -p xtask -- reader-coverage merge {{ quote(total) }}
+    just _coverage-report
+
+[private]
+_coverage-report:
     cargo llvm-cov report -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only
 
 # Run the core and the SFNT readers under Miri, which interprets the program and reports

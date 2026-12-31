@@ -298,11 +298,9 @@ fn runs_only_recipes(script: &str) -> bool {
 const READER_MODULES: [&str; 3] = ["lean", "haskell_proof", "reference_tab_proof"];
 
 #[test]
-fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Result<(), TestError> {
-    let recipes = recipes(&read("Justfile")?);
-    let coverage = recipes
-        .get("coverage")
-        .ok_or_else(|| "missing coverage".to_owned())?;
+fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() {
+    let recipes = recipes(&read("Justfile").expect("read the Justfile"));
+    let coverage = recipes.get("coverage").expect("missing coverage");
     let filters = READER_MODULES
         .map(|name| format!("{name}::tests::"))
         .join(" ");
@@ -314,15 +312,57 @@ fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Resu
         ),
         "cargo llvm-cov report -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only",
     ];
-    ensure!(
-        coverage
-            .body
-            .windows(steps.len())
-            .next_back()
-            .is_some_and(|run| run == steps),
-        "measure the regular tests and all native reader proofs in one fresh xtask profile"
+    assert_eq!(
+        coverage.dependencies,
+        ["_nextest-leak-fixture", "_coverage-base"]
     );
-    Ok(())
+    let base = recipes
+        .get("_coverage-base")
+        .expect("missing shared coverage setup");
+    let combined = recipes
+        .get("_coverage-combined")
+        .expect("missing combined coverage");
+    let readers = recipes
+        .get("_coverage-readers")
+        .expect("missing reader selection");
+    let report = recipes
+        .get("_coverage-report")
+        .expect("missing coverage report");
+    let [clean, regular, local, thresholds] = steps;
+    assert!(
+        base.body
+            .windows(2)
+            .next_back()
+            .is_some_and(|pair| pair == [clean, regular]),
+        "begin with a fresh xtask profile from the regular tests"
+    );
+    assert_eq!(combined.dependencies, coverage.dependencies);
+    assert_eq!(
+        coverage.body,
+        [local, "just _coverage-report"],
+        "measure all local readers"
+    );
+    assert_eq!(
+        combined.body,
+        [
+            "cargo run --quiet --locked -p xtask -- reader-coverage merge {{ quote(total) }}",
+            "just _coverage-report"
+        ],
+        "validate all profiles before reporting"
+    );
+    assert_eq!(
+        readers.body,
+        [
+            clean,
+            "cargo run --quiet --locked -p xtask -- reader-coverage run {{ quote(part) }} {{ quote(total) }}"
+        ],
+        "measure one nonempty part"
+    );
+    assert_eq!(
+        report.body,
+        [thresholds],
+        "use both xtask coverage thresholds"
+    );
 }
 
 #[test]
