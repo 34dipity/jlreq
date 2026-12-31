@@ -24,23 +24,46 @@ fn a_full_run_needs_candidates_for_the_selected_package() {
         Some(Vec::<String>::new())
     );
     for (original, changed, reason) in [
-        ("/catalog", "/report", "format"),
-        ("version\": 1", "version\": 2", "format"),
-        ("[\"jlreq\"]", "[\"jlreq-core\"]", "selection"),
-        ("[\"jlreq\"]", "[\"jlreq\", \"jlreq-core\"]", "selection"),
+        ("/catalog", "/report", "unknown catalog format"),
+        ("version\": 1", "version\": 2", "unknown catalog format"),
+        (
+            "[\"jlreq\"]",
+            "[\"jlreq-core\"]",
+            "unexpected package selection",
+        ),
+        (
+            "[\"jlreq\"]",
+            "[\"jlreq\", \"jlreq-core\"]",
+            "unexpected package selection",
+        ),
         ("[{\"package\": \"jlreq\"}]", "[]", "no candidates"),
-        ("\"mutants\"", "\"missing\"", "no candidates"),
-        ("[{", "[{\"package\":\"jlreq-core\"},{", "candidate package"),
-        ("\"jlreq\"}]", "\"jlreq\"},{}]", "candidate package"),
-        ("[{\"package\": \"jlreq\"}]", "null", "no candidates"),
+        (
+            "\"mutants\"",
+            "\"missing\"",
+            "missing or invalid candidate list",
+        ),
+        (
+            "[{",
+            "[{\"package\":\"jlreq-core\"},{",
+            "unexpected candidate package",
+        ),
+        (
+            "\"jlreq\"}]",
+            "\"jlreq\"},{}]",
+            "unexpected candidate package",
+        ),
+        (
+            "[{\"package\": \"jlreq\"}]",
+            "null",
+            "missing or invalid candidate list",
+        ),
     ] {
         let problems = check(&valid.replace(original, changed))
             .expect("read catalog")
             .expect("the mutation catalog gate");
-        assert!(
-            matches!(problems.as_slice(), [message]
-            if message.contains(reason) && message.contains("catalog-v1.json")),
-            "{problems:?}"
+        assert_eq!(
+            problems,
+            [format!("{}: {reason} for jlreq", path.display())]
         );
     }
     let error = check("{").expect_err("broken JSON");

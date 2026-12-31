@@ -3,7 +3,7 @@
 
 //! Require the selected package to contribute candidates to a full mutation run.
 
-use std::{fs, io};
+use std::{fmt, fs, io};
 
 use crate::{Gate, conform::Json};
 
@@ -14,29 +14,54 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-fn count(package: &str, catalog: &Json) -> Result<usize, &'static str> {
+#[derive(Debug)]
+enum CatalogError {
+    Format,
+    Selection,
+    InvalidList,
+    Empty,
+    WrongPackage,
+}
+
+impl fmt::Display for CatalogError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Format => "unknown catalog format",
+            Self::Selection => "unexpected package selection",
+            Self::InvalidList => "missing or invalid candidate list",
+            Self::Empty => "no candidates",
+            Self::WrongPackage => "unexpected candidate package",
+        })
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
+fn count(package: &str, catalog: &Json) -> Result<usize, CatalogError> {
     if catalog.get("document_type").and_then(Json::as_text) != Some("rust-mutants/catalog")
         || catalog.get("schema_version").and_then(Json::as_integer) != Some(1)
     {
-        return Err("unknown catalog format");
+        return Err(CatalogError::Format);
     }
     let selection = catalog
         .get("selection")
         .and_then(|entry| entry.get("packages"))
         .and_then(Json::as_array);
     if !matches!(selection, Some([name]) if name.as_text() == Some(package)) {
-        return Err("unexpected package selection");
+        return Err(CatalogError::Selection);
     }
     let candidates = catalog
         .get("mutants")
         .and_then(Json::as_array)
-        .filter(|items| !items.is_empty())
-        .ok_or("no candidates")?;
+        .ok_or(CatalogError::InvalidList)?;
+    if candidates.is_empty() {
+        return Err(CatalogError::Empty);
+    }
     if candidates
         .iter()
         .any(|entry| entry.get("package").and_then(Json::as_text) != Some(package))
     {
-        return Err("unexpected candidate package");
+        return Err(CatalogError::WrongPackage);
     }
     Ok(candidates.len())
 }
