@@ -207,7 +207,7 @@ why = "The line search reserves space after ruby overhang in `3.3.8/any-overhang
 
 [[owned]]
 rule = "3.3.5"
-why = "Cases `3.3.5/horizontal-katatsuki-keeps-the-center` and `3.3.5/vertical-katatsuki-aligns-the-head` distinguish horizontal centering from vertical head alignment, and `long_ruby_respects_neighbor_and_indent_overhang_budgets` checks the centered fallback when adjacent text prevents overhang."
+why = "Cases `3.3.5/horizontal-katatsuki-keeps-the-center` and `3.3.5/vertical-katatsuki-aligns-the-head` distinguish horizontal centering from vertical head alignment, and `ruby_neighbor_policy_selects_eligible_overhangs` checks the centered fallback when adjacent text prevents overhang."
 
 [[owned]]
 rule = "3.3.6"

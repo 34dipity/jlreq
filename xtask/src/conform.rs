@@ -11,9 +11,9 @@
 //! protocol and specification identifiers are pinned, inputs use pre-shaped clusters and UTF-8 byte ranges, and outputs expose only lines, placements and diagnostics.
 //! `just conform` runs the same requests through the Rust engine and checks each response by ID.
 //!
-//! `docs/conformance-deferrals.toml` classifies the subtraction's remainder.
+//! `docs/rule-coverage.toml` records the classification of each inventoried rule.
 //! The suite must cover every mechanically observable rule.
-//! The gate rejects a classification after a case covers the corresponding rule.
+//! Only cases for owned rules can count toward coverage.
 //! The Rust corpus reader remains available for historical fixtures.
 //!
 //! See `docs/design/conformance.md`, `docs/adr/0006` and `docs/adr/0013`.
@@ -2404,7 +2404,7 @@ fn check_disagreements(disagreements: Option<&Json>) -> Vec<String> {
 
 /// Walk every value of a case, checking the two things the format states about numbers wherever they appear, and every `trims` array on the way.
 ///
-/// Shape-independent on purpose: a boundary expectation and a line expectation state their amounts the same way, so this holds for the kinds of case whose expectation shape a later milestone pins as much as for the composition case worked out today.
+/// Boundary and line expectations use the same representation for amounts.
 fn walk_amounts(
     value: &Json,
     at: &str,
