@@ -4,31 +4,42 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# `jlreq` 0.1.0 日本語利用ガイド
+# `jlreq`の使い方
 
-`jlreq` は、UTF-8本文とメモリ上のTTF/OTF/TTCを受け取り、描画順のグリフ、物理座標、
-元本文のバイト範囲、使用フォント、診断をまとめた `TextLayout` を返します。
-字形のラスタライズ、PDF/GPUへの出力、描画自体はレンダラーの責任です。
+`jlreq`はUTF-8の本文とメモリー上のフォントを受け取り、描画順のグリフと物理座標を`TextLayout`にまとめます。
+組版結果には、本文のバイト範囲、使用フォント、診断も含まれます。
+字形のラスタライズ、PDFやGPUへの出力、描画はレンダラーが担います。
 
-このガイドのコード例はすべて完全なプログラムで、第一引数にフォントファイルのパスを取ります。
-リポジトリのゲートが各例をfixtureフォントで実際にコンパイル・実行するため、ここに載っているコードは常に現行APIで動きます。
+`jlreq-core`はシェーピング済みのクラスタを組版します。
+`jlreq-conformance`は段落と文書の組版結果を検査します。
 
-## インストール
+## ソースから使う
+
+バージョン0.1.0は未公開です。
+アプリのディレクトリと同じ階層にソースを取得します。
 
 ```sh
-cargo add jlreq
+git clone https://github.com/34dipity/jlreq.git
+cd jlreq
+mise install
 ```
 
-```toml
-[dependencies]
-jlreq = "0.1"
+アプリのディレクトリに移動し、ローカルの`jlreq`を依存関係に追加します。
+
+```sh
+cargo add --path ../jlreq/crates/jlreq
 ```
 
-`jlreq` の最低サポートRustは1.88です（`jlreq-core` は1.85）。
-クレートにフォントは同梱されません。
-レイアウトはフォントの「バイト列」を受け取るので、
-[Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) などを用意してください。
-OSフォント探索を使う場合だけ `cargo add jlreq --features system-fonts` を指定します。
+OSからフォントを探す場合は`system-fonts`を有効にします。
+
+```sh
+cargo add --path ../jlreq/crates/jlreq --features system-fonts
+```
+
+`jlreq`はRust 1.88以降、`jlreq-core`と`jlreq-conformance`はRust 1.85以降で使えます。
+各クレートはフォントを含みません。
+実行例には[Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP)などのフォントファイルのパスを第1引数に渡します。
+`just examples`は文書の用例をコンパイルし、実行対象の用例にテスト用フォントを渡します。
 
 ## 最短の利用手順
 
@@ -67,10 +78,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-完成したレイアウトは、参照する `FontResource` をすべて所有します。
-ただし、未使用の登録フォントは保持しないため、IDは `0, 1, 2, ...` と連続するとは限りません。
-`layout.font(glyph.font_id())` で検索し、`layout.fonts()[id]` のようなインデックスアクセスは行わないでください。
-別の `FontLibrary` で発行されたIDは、たとえ値が範囲内でも `None` になります（取り違えは無音で誤フォントを返す代わりに検出されます）。
+`TextLayout`はグリフが参照する`FontResource`だけを保持します。
+フォントIDは連番とは限りません。
+`layout.font(glyph.font_id())`でフォントを取得します。
+別の`FontLibrary`が発行したIDを渡すと、`layout.font`は`None`を返します。
 
 ## 座標系
 
