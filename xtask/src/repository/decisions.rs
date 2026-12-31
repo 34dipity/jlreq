@@ -3,7 +3,7 @@
 
 //! Publish the titles and status of the tracked architecture decisions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::fs;
 use std::io;
@@ -23,11 +23,52 @@ fn invalid(name: &str, cause: &str) -> io::Error {
     )
 }
 
+fn successor(name: &str, body: &str) -> io::Result<String> {
+    let lines = (1_usize..).zip(body.lines()).collect::<BTreeMap<_, _>>();
+    let mut links = super::local_links(body).into_iter().filter(|link| {
+        lines.get(&link.line).is_some_and(|line| {
+            let Some((prefix, suffix)) = line.split_once(&format!("]({})", link.target)) else {
+                return false;
+            };
+            suffix.starts_with(" superseded ")
+                || prefix.to_ascii_lowercase().contains("superseded by [")
+        })
+    });
+    let Some(link) = links.next() else {
+        return Err(invalid(name, "missing link to the successor"));
+    };
+    if links.next().is_some() {
+        return Err(invalid(name, "ambiguous successor"));
+    }
+    Ok(link.target)
+}
+
+fn check_links(
+    records: &BTreeMap<String, String>,
+    links: &BTreeMap<&str, String>,
+) -> io::Result<()> {
+    for &name in links.keys() {
+        let mut seen = BTreeSet::new();
+        let mut current = name;
+        while let Some(target) = links.get(current) {
+            if !seen.insert(current) {
+                return Err(invalid(name, "cycle in the links to successors"));
+            }
+            if !records.contains_key(target) {
+                return Err(invalid(name, "unknown successor"));
+            }
+            current = target;
+        }
+    }
+    Ok(())
+}
+
 fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
     if records.is_empty() {
         return Err(io::Error::other("no architecture decisions found"));
     }
     let mut sections = BTreeMap::<&str, String>::new();
+    let mut successors = BTreeMap::new();
     for (name, text) in records {
         let (metadata, body) = text
             .strip_prefix("---\n")
@@ -42,6 +83,9 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
         let status = field("status:").ok_or_else(|| invalid(name, "missing status"))?;
         if !HEADINGS.iter().any(|(key, _)| *key == status) {
             return Err(invalid(name, "unknown status"));
+        }
+        if status == "superseded" {
+            successors.insert(name.as_str(), successor(name, body)?);
         }
         let title = body
             .lines()
@@ -60,6 +104,7 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
         )
         .map_err(io::Error::other)?;
     }
+    check_links(records, &successors)?;
     let mut contents = String::from("# Architecture decisions\n");
     for (status, heading) in HEADINGS {
         if let Some(entries) = sections.get(status) {
@@ -91,5 +136,38 @@ pub(super) fn run(root: &Path, files: &[PathBuf], arguments: &[String]) -> io::R
         _ => Ok(vec![format!(
             "{INDEX} differs from the records. Run `just generate`."
         )]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn a_superseded_decision_links_to_a_successor_in_the_index() {
+        let record = |ending: &str| format!("---\nstatus: superseded\n---\n# Earlier\n{ending}\n");
+        let successor = "---\nstatus: accepted\ndate: 2026-01-02\n---\n# Current\n";
+        let link = "[Current](current.md) superseded the earlier choice.";
+        let index = |before, after: &str| {
+            render(&BTreeMap::from([
+                ("before.md".to_owned(), record(before)),
+                ("current.md".to_owned(), after.to_owned()),
+            ]))
+        };
+        let result = index(link, successor).expect("both records");
+        assert!(result.contains("## Accepted\n\n[Current](current.md) · 2026-01-02."));
+        assert!(result.contains("## Superseded\n\n[Earlier](before.md) · date unrecorded."));
+        for ending in [
+            "",
+            "See [Current](current.md) for another choice.",
+            "[Unknown](missing.md) superseded the earlier choice.",
+            "[Self](before.md) superseded the earlier choice.",
+            "~~~md\n[Current](current.md) superseded the earlier choice.\n~~~",
+        ] {
+            assert!(index(ending, successor).is_err());
+        }
+        let cycle = record("[Earlier](before.md) superseded the current choice.");
+        assert!(index(link, &cycle).is_err());
     }
 }
