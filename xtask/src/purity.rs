@@ -1285,7 +1285,8 @@ mod tests {
         let active = Scratch::new("purity-runner", &[("runner.rs", "mod active;")])
             .expect("live runner fixture");
         let path = active.path().join("runner.rs");
-        assert!(!runner_findings(&[]).is_empty());
+        let findings = runner_findings(&[]);
+        assert!(findings.iter().any(|line| line.contains("runner.rs")));
         assert!(path.try_exists().expect("inspect live runner"));
         assert_eq!(
             std::fs::read_to_string(path).expect("read live runner"),
