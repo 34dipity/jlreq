@@ -25,7 +25,7 @@ const ARCHIVAL_LOG: &str = "DEVELOPMENT-HISTORY.md";
 pub(crate) const GATE: Gate = Gate {
     name: "repository",
     purpose: concat!(
-        "the 0.1.0 workspace is release-ready, tracked UTF-8 files use LF, local Markdown ",
+        "the workspace is release-ready, tracked UTF-8 files use LF, local Markdown ",
         "links resolve, every shell script is named by shellcheck, Cargo example outputs are unique, every documented census figure is the figure the census produced, ",
         "every CI check reaches the required status bridge through `ci-required`, the shared milestones ",
         "partition the published suite, and each engine.toml names recipes the Justfile has, a ",
@@ -1144,21 +1144,47 @@ fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
     found
 }
 
-/// Keep the manifests publishable and the release documents present.
-fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
+fn declares(source: &str, section: &str, item: &str) -> bool {
+    let mut selected = false;
+    source
+        .lines()
+        .map(shared::before_comment)
+        .map(str::trim)
+        .any(|line| {
+            if line.starts_with('[') {
+                selected = line == section;
+            }
+            selected && line == item
+        })
+}
+
+/// Check each package using the version Cargo selected for the workspace.
+pub(crate) fn release_manifest_violations(root: &Path) -> io::Result<Vec<String>> {
+    let version = crate::release::VERSION;
     let mut violations = Vec::new();
     let workspace = fs::read_to_string(root.join("Cargo.toml"))?;
-    if !workspace.contains("version = \"0.1.0\"") {
-        violations.push("Cargo.toml: the release-ready workspace uses version 0.1.0".to_owned());
+    if !declares(
+        &workspace,
+        "[workspace.package]",
+        &format!("version = \"{version}\""),
+    ) {
+        violations.push(format!(
+            "Cargo.toml: the workspace must use version {version}"
+        ));
     }
-
-    for manifest in [
-        "crates/jlreq/Cargo.toml",
-        "crates/jlreq-core/Cargo.toml",
-        "crates/jlreq-conformance/Cargo.toml",
-    ] {
-        let source = fs::read_to_string(root.join(manifest))?;
-        if source.lines().any(|line| line.trim() == "publish = false") {
+    let core = format!("jlreq-core = {{ version = \"{version}\", path = \"../jlreq-core\" }}");
+    for package in crate::release::PRODUCTS {
+        let manifest = format!("crates/{package}/Cargo.toml");
+        let source = fs::read_to_string(root.join(&manifest))?;
+        if !declares(&source, "[package]", "version.workspace = true") {
+            violations.push(format!("{manifest}: inherit the workspace version"));
+        }
+        if package != "jlreq-core" && !declares(&source, "[dependencies]", &core) {
+            violations.push(format!(
+                "{manifest}: jlreq-core needs version {version} plus its local path"
+            ));
+        }
+        if declares(&source, "[package]", "publish = false") {
             violations.push(format!("{manifest}: release packages must be publishable"));
         }
         for required in ["LICENSE-MIT", "LICENSE-APACHE", "README.md"] {
@@ -1168,31 +1194,20 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
         }
     }
 
-    for manifest in [
-        "crates/jlreq/Cargo.toml",
-        "crates/jlreq-conformance/Cargo.toml",
-    ] {
-        let source = fs::read_to_string(root.join(manifest))?;
-        if !source.contains("jlreq-core = { version = \"0.1.0\", path = \"../jlreq-core\" }") {
-            violations.push(format!(
-                "{manifest}: jlreq-core needs version 0.1.0 plus its local path"
-            ));
-        }
-    }
+    Ok(violations)
+}
 
+/// Keep the manifests publishable and the release documents present.
+pub(crate) fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut violations = release_manifest_violations(root)?;
     let changelog = fs::read_to_string(root.join("CHANGELOG.md"))?;
     let headings = changelog
         .lines()
         .filter(|line| line.starts_with("## ["))
         .collect::<Vec<_>>();
-    let valid = match headings.as_slice() {
-        ["## [Unreleased]"] => true,
-        ["## [Unreleased]", release_heading] => is_initial_release_heading(release_heading),
-        _ => false,
-    };
-    if !valid {
+    if !valid_release_headings(&headings) {
         violations.push(
-            "CHANGELOG.md: use [Unreleased], optionally followed by one finalized 0.1.0 heading"
+            "CHANGELOG.md: start with [Unreleased] and list dated releases in descending version order"
                 .to_owned(),
         );
     }
@@ -1210,33 +1225,57 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-fn is_initial_release_heading(line: &str) -> bool {
-    let Some(date) = line.strip_prefix("## [0.1.0] - ") else {
-        return false;
-    };
-    let [
-        year_0,
-        year_1,
-        year_2,
-        year_3,
-        b'-',
-        month_0,
-        month_1,
-        b'-',
-        day_0,
-        day_1,
-    ] = date.as_bytes()
-    else {
-        return false;
-    };
-    [
-        year_0, year_1, year_2, year_3, month_0, month_1, day_0, day_1,
-    ]
-    .into_iter()
-    .all(u8::is_ascii_digit)
+fn release_number(version: &str) -> Option<[u64; 3]> {
+    let mut parts = version.split('.');
+    let mut numbers = [0; 3];
+    for field in &mut numbers {
+        let text = parts.next()?;
+        let Ok(value) = text.parse::<u64>() else {
+            return None;
+        };
+        if value.to_string() != text {
+            return None;
+        }
+        *field = value;
+    }
+    parts.next().is_none().then_some(numbers)
 }
 
-fn path_is_file(path: &Path) -> io::Result<bool> {
+fn valid_release_headings(headings: &[&str]) -> bool {
+    let ["## [Unreleased]", entries @ ..] = headings else {
+        return false;
+    };
+    let history = match entries {
+        [first, older @ ..] if is_initial_release_heading(first) => older,
+        other => other,
+    };
+    let Some(mut upper) = release_number(crate::release::VERSION) else {
+        return false;
+    };
+    for entry in history {
+        let Some((number, date)) = entry
+            .strip_prefix("## [")
+            .and_then(|rest| rest.split_once("] - "))
+        else {
+            return false;
+        };
+        let Some(parsed) = release_number(number) else {
+            return false;
+        };
+        if parsed >= upper || !crate::release::valid_date(date) {
+            return false;
+        }
+        upper = parsed;
+    }
+    true
+}
+
+fn is_initial_release_heading(line: &str) -> bool {
+    line.strip_prefix(&format!("## [{}] - ", crate::release::VERSION))
+        .is_some_and(crate::release::valid_date)
+}
+
+pub(crate) fn path_is_file(path: &Path) -> io::Result<bool> {
     path_metadata_matches(path, fs::Metadata::is_file)
 }
 
@@ -1888,12 +1927,130 @@ mod tests {
         ));
     }
 
+    fn check_release_history(root: &Path, version: &str) {
+        let history = root.join("CHANGELOG.md");
+        let current = format!("## [{version}] - 2026-12-31");
+        let earlier = "## [0.0.12] - 2026-12-30\n## [0.0.9] - 2026-12-29";
+        let check_headings = |entries: &str| {
+            let notes = format!("## [Unreleased]\n\n{entries}\n");
+            crate::write::file(&history, notes.as_bytes()).expect("write release notes");
+            release_ready_state_violations(root)
+                .expect("check release notes")
+                .is_empty()
+        };
+        assert!(check_headings(earlier));
+        assert!(check_headings(&format!("{current}\n{earlier}")));
+        for invalid in [
+            format!("{current}\n{current}"),
+            format!("{earlier}\n{current}"),
+            format!("{current}\n## [Unreleased]"),
+            format!("{current}\n## [0.0.8] - 2026-02-29"),
+            format!("{current}\n## [0.0.08] - 2026-12-01"),
+            format!("{current}\n## [0.0] - 2026-12-01"),
+            format!("## [{version}.1] - 2026-12-31"),
+        ] {
+            assert!(!check_headings(&invalid), "{invalid}");
+        }
+        assert!(check_headings(""));
+    }
+
+    #[test]
+    fn products_inherit_the_candidate_and_require_the_local_core() {
+        let version = env!("CARGO_PKG_VERSION");
+        let workspace = format!("[workspace.package]\nversion = \"{version}\"");
+        let package = "[package]\nversion.workspace = true\ninclude = [\"LICENSE-MIT\", \"LICENSE-APACHE\", \"README.md\"]";
+        let consumer = format!(
+            "{package}\n[dependencies]\njlreq-core = {{ version = \"{version}\", path = \"../jlreq-core\" }}"
+        );
+        let manifest = "crates/jlreq/Cargo.toml";
+        let fixture = crate::write::Scratch::new(
+            "release-manifests",
+            &[
+                ("Cargo.toml", &workspace),
+                ("crates/jlreq-core/Cargo.toml", package),
+                (manifest, &consumer),
+                ("crates/jlreq-conformance/Cargo.toml", &consumer),
+                ("CHANGELOG.md", "## [Unreleased]"),
+                (".github/REPOSITORY-SETTINGS.md", ""),
+                ("LICENSE-MIT", ""),
+                ("LICENSE-APACHE", ""),
+            ],
+        )
+        .expect("make the manifest fixture");
+        let root = fixture.path();
+        let check = || release_ready_state_violations(root);
+        assert_eq!(check().expect("read valid manifests"), Vec::<String>::new());
+        let with_notes =
+            |source: &str| format!("{} # local note", source.replace('\n', " # local note\n"));
+        for (path, contents) in [("Cargo.toml", &workspace), (manifest, &consumer)] {
+            crate::write::file(&root.join(path), with_notes(contents).as_bytes())
+                .expect("write a commented manifest");
+        }
+        assert_eq!(
+            check().expect("read the commented manifests"),
+            Vec::<String>::new()
+        );
+        assert!(super::declares(
+            "[package] # table\nname = \"a#b\" # note",
+            "[package]",
+            "name = \"a#b\""
+        ));
+        check_release_history(root, version);
+        for changed in [
+            consumer.replace("version.workspace", "rust-version.workspace"),
+            consumer.replace(version, "0.0.0"),
+            consumer.replace("[dependencies]", "[dev-dependencies]"),
+            consumer.replace("jlreq-core =", "# jlreq-core ="),
+            consumer.replace("[package]", "[package]\npublish = false # internal build"),
+        ] {
+            crate::write::file(&root.join(manifest), changed.as_bytes()).expect("write a manifest");
+            assert!(
+                check()
+                    .expect("read changed manifests")
+                    .iter()
+                    .any(|error| error.starts_with(manifest))
+            );
+        }
+        crate::write::file(&root.join(manifest), consumer.as_bytes()).expect("write a manifest");
+        let misplaced = workspace.replace("[workspace.package]", "[workspace.metadata]");
+        crate::write::file(&root.join("Cargo.toml"), misplaced.as_bytes())
+            .expect("write a manifest");
+        assert!(
+            check()
+                .expect("read changed manifests")
+                .iter()
+                .any(|error| error.starts_with("Cargo.toml"))
+        );
+    }
+
     #[test]
     fn a_finalized_initial_release_heading_has_one_exact_shape() {
-        assert!(is_initial_release_heading("## [0.1.0] - 2026-12-31"));
-        assert!(!is_initial_release_heading("## [0.1.1] - 2026-12-31"));
-        assert!(!is_initial_release_heading("## [0.1.0] - 2026-8-28"));
-        assert!(!is_initial_release_heading("## [0.1.0] 2026-08-28"));
+        let version = env!("CARGO_PKG_VERSION");
+        for date in ["2026-12-31", "2000-02-29", "2028-02-29"] {
+            assert!(is_initial_release_heading(&format!(
+                "## [{version}] - {date}"
+            )));
+        }
+        for date in [
+            "2026-8-28",
+            "2026-02-29",
+            "2100-02-29",
+            "1999-12-31",
+            "2026-04-31",
+            "2026-00-03",
+            "2026-12-00",
+            "2026-12-31-01",
+        ] {
+            assert!(!is_initial_release_heading(&format!(
+                "## [{version}] - {date}"
+            )));
+        }
+        assert!(!is_initial_release_heading(&format!(
+            "## [{version}.1] - 2026-12-31"
+        )));
+        assert!(!is_initial_release_heading(&format!(
+            "## [{version}] 2026-08-28"
+        )));
     }
 
     #[test]

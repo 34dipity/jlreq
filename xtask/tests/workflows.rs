@@ -666,3 +666,126 @@ fn the_only_required_job_runs_the_ci_recipe() -> Result<(), TestError> {
     ensure_eq!(commands, ["just ci"], "CI must run exactly one recipe");
     Ok(())
 }
+
+#[test]
+fn release_notes_uses_the_rust_gate() {
+    let script = read("scripts/finalize-release.sh").expect("the script is readable");
+    assert!(script.ends_with("exec cargo run --quiet --locked -p xtask -- release-notes \"$@\"\n"));
+}
+
+#[test]
+fn release_state_uses_the_rust_gate() {
+    let script = read("scripts/verify-release-state.sh").expect("the script is readable");
+    assert!(script.ends_with("exec cargo run --quiet --locked -p xtask -- release-state \"$@\"\n"));
+}
+
+#[test]
+fn release_semver_uses_the_rust_gate() {
+    let script = read("scripts/check-semver.sh").expect("the script is readable");
+    assert!(
+        script.ends_with("exec cargo run --quiet --locked -p xtask -- release-semver \"$@\"\n")
+    );
+}
+
+#[test]
+fn binary_archives_use_the_workspace_version() {
+    let source = read("scripts/package-binaries.sh").expect("the packaging script is readable");
+    assert!(source.contains("cargo pkgid --locked -p xtask"));
+    assert!(source.contains("version=${package_id##*#}\nversion=${version##*@}"));
+    assert!(!source.contains(env!("CARGO_PKG_VERSION")));
+
+    assert!(source.contains("sha256sum --binary"));
+    assert!(source.contains("shasum -a 256 --binary"));
+}
+
+#[test]
+fn crate_checksums_use_the_workspace_version() {
+    let source = read("scripts/verify-crates.sh").expect("the crate script is readable");
+    assert!(source.contains("cargo pkgid --locked -p xtask"));
+    assert!(source.contains("version=${package_id##*#}\nversion=${version##*@}"));
+    assert!(source.contains("jlreq-${version}-crates.sha256"));
+}
+
+#[test]
+fn every_checked_crate_and_binary_uses_the_workspace_version() {
+    let source = read(".github/workflows/release-check.yml").expect("read the candidate workflow");
+    assert_eq!(
+        source
+            .matches("package_id=$(cargo pkgid --locked -p xtask)")
+            .count(),
+        2
+    );
+    assert_eq!(
+        source
+            .matches(".metadata.component.version == $version")
+            .count(),
+        2
+    );
+    assert_eq!(
+        source
+            .matches("VERSION: ${{ steps.candidate.outputs.version }}")
+            .count(),
+        2
+    );
+    for name in ["jlreq", "jlreq-core", "jlreq-conformance"] {
+        let stem = format!("target/dist/{name}-${{{{ steps.candidate.outputs.version }}}}");
+        assert!(source.contains(&format!(
+            "subject-path: {stem}.crate\n          sbom-path: {stem}.cdx.json"
+        )));
+    }
+    assert!(source.contains("subject-path: target/dist/*.crate\n"));
+    assert!(source.contains("sbom-path: target/dist/jlreq-${{ steps.candidate.outputs.version }}-${{ matrix.target }}.cdx.json"));
+}
+
+#[test]
+fn a_candidate_must_come_from_main_before_the_workflow_runs_it() {
+    let workflow = read(".github/workflows/release.yml").expect("read the publication workflow");
+    let (checkout, rest) = workflow
+        .split_once("rustup toolchain install")
+        .expect("install Rust after checkout");
+    for check in [
+        r#"test "$GITHUB_REF" = refs/heads/main"#,
+        r#"test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT""#,
+        r#"git merge-base --is-ancestor "$CANDIDATE_COMMIT" refs/remotes/origin/main"#,
+    ] {
+        assert!(checkout.contains(check));
+    }
+    let (before, _) = rest
+        .split_once("actions/download-artifact@")
+        .expect("download checked archives");
+    for check in [
+        "cargo pkgid --locked -p xtask",
+        r#"test "$(jq -r .head_branch <<<"$run")" = main"#,
+        r#"test "$(jq -r .event <<<"$run")" = workflow_dispatch"#,
+        r#"test "$(jq -r .head_repository.full_name <<<"$run")" = "$GITHUB_REPOSITORY""#,
+    ] {
+        assert!(before.contains(check));
+    }
+}
+
+#[test]
+fn a_release_checks_each_archive_before_requesting_a_token() {
+    let workflow = read(".github/workflows/release.yml").expect("read the publication workflow");
+    let (checks, _) = workflow
+        .split_once("uses: rust-lang/crates-io-auth-action@")
+        .expect("request a publication token");
+    assert!(checks.contains("attestations: read"));
+    assert!(checks.contains("run: bash scripts/verify-release-artifacts.sh"));
+    let recipes = read("Justfile").expect("read the recipes");
+    assert!(recipes.contains("scripts/verify-release-artifacts.sh"));
+    assert!(!recipes.contains(env!("CARGO_PKG_VERSION")));
+    let script = read("scripts/verify-release-artifacts.sh").expect("read the verification script");
+    for requirement in [
+        "set -euo pipefail",
+        r#"--repo "${GITHUB_REPOSITORY}""#,
+        r#"--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-check.yml""#,
+        r#"--source-ref refs/heads/main --source-digest "${CANDIDATE_COMMIT}""#,
+        r#"--signer-digest "${CANDIDATE_COMMIT}" --deny-self-hosted-runners"#,
+        "--predicate-type https://cyclonedx.org/bom",
+        ".verificationResult.statement.predicate == $sbom[0]",
+        r#"verify_archive "${stem}.crate" "${stem}.cdx.json""#,
+        r#"verify_archive "${archive}" "${stem}.cdx.json""#,
+    ] {
+        assert!(script.contains(requirement));
+    }
+}

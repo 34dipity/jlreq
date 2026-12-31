@@ -247,38 +247,53 @@ jobs:
         with:
           tool: just@1.50.0,cargo-cyclonedx@0.5.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: read the candidate version
+        id: candidate
+        shell: bash
+        run: |-
+          package_id=$(cargo pkgid --locked -p xtask)
+          version=${package_id##*#}
+          version=${version##*@}
+          test -n "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: build and offline-verify all crate archives
         run: just package
       - name: generate one CycloneDX SBOM per crate
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
         run: |-
           for package in jlreq-core jlreq jlreq-conformance; do
             cargo cyclonedx --format json --spec-version 1.5 --license-strict --all-features \
               --manifest-path "crates/$package/Cargo.toml"
             sbom=$(find "crates/$package" -maxdepth 1 -name '*.cdx.json' -print -quit)
             test -n "$sbom"
-            jq -e --arg package "$package" --arg version "0.1.0" '
+            jq -e --arg package "$package" --arg version "$VERSION" '
               .bomFormat == "CycloneDX" and
               .specVersion == "1.5" and
               .metadata.component.name == $package and
               .metadata.component.version == $version
             ' "$sbom"
-            cp "$sbom" "target/dist/$package-0.1.0.cdx.json"
+            cp "$sbom" "target/dist/$package-$VERSION.cdx.json"
           done
+      - name: attest the provenance of all crate archives
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: target/dist/*.crate
       - name: attest jlreq-core archive and SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: target/dist/jlreq-core-0.1.0.crate
-          sbom-path: target/dist/jlreq-core-0.1.0.cdx.json
+          subject-path: target/dist/jlreq-core-${{ steps.candidate.outputs.version }}.crate
+          sbom-path: target/dist/jlreq-core-${{ steps.candidate.outputs.version }}.cdx.json
       - name: attest jlreq archive and SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: target/dist/jlreq-0.1.0.crate
-          sbom-path: target/dist/jlreq-0.1.0.cdx.json
+          subject-path: target/dist/jlreq-${{ steps.candidate.outputs.version }}.crate
+          sbom-path: target/dist/jlreq-${{ steps.candidate.outputs.version }}.cdx.json
       - name: attest jlreq-conformance archive and SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: target/dist/jlreq-conformance-0.1.0.crate
-          sbom-path: target/dist/jlreq-conformance-0.1.0.cdx.json
+          subject-path: target/dist/jlreq-conformance-${{ steps.candidate.outputs.version }}.crate
+          sbom-path: target/dist/jlreq-conformance-${{ steps.candidate.outputs.version }}.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-crates
@@ -335,10 +350,21 @@ jobs:
       - name: install musl linker
         if: matrix.target == 'x86_64-unknown-linux-musl'
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - name: read the candidate version
+        id: candidate
+        shell: bash
+        run: |-
+          package_id=$(cargo pkgid --locked -p xtask)
+          version=${package_id##*#}
+          version=${version##*@}
+          test -n "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: build and inspect archive
         shell: bash
         run: sh scripts/package-binaries.sh "$TARGET"
       - name: generate CycloneDX SBOM
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
         shell: bash
         run: |-
           cargo cyclonedx --format json --spec-version 1.5 --license-strict --all-features \
@@ -346,16 +372,16 @@ jobs:
             --manifest-path crates/jlreq-conformance/Cargo.toml
           sbom=$(find crates/jlreq-conformance -maxdepth 1 -name '*.cdx.json' -print -quit)
           test -n "$sbom"
-          jq -e --arg target "$TARGET" '
+          jq -e --arg target "$TARGET" --arg version "$VERSION" '
             .bomFormat == "CycloneDX" and
             .specVersion == "1.5" and
             .metadata.component.name == "jlreq-conformance" and
-            .metadata.component.version == "0.1.0" and
+            .metadata.component.version == $version and
             .metadata.component.licenses == [{"expression":"MIT OR Apache-2.0"}] and
             any(.metadata.properties[]?;
               .name == "cdx:rustc:sbom:target:triple" and .value == $target)
           ' "$sbom"
-          cp "$sbom" "target/dist/jlreq-0.1.0-${TARGET}.cdx.json"
+          cp "$sbom" "target/dist/jlreq-$VERSION-${TARGET}.cdx.json"
       - name: attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -368,7 +394,7 @@ jobs:
           subject-path: |-
             target/dist/*.tar.gz
             target/dist/*.zip
-          sbom-path: target/dist/jlreq-0.1.0-${{ matrix.target }}.cdx.json
+          sbom-path: target/dist/jlreq-${{ steps.candidate.outputs.version }}-${{ matrix.target }}.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}

@@ -60,6 +60,7 @@ mod purity;
 #[cfg(test)]
 mod reader_proof;
 mod reference_tab_proof;
+mod release;
 mod repository;
 mod rule_address;
 mod shared;
@@ -93,6 +94,9 @@ pub const GATES: &[Gate] = &[
     deny::GATE,
     vocabulary::GATE,
     repository::GATE,
+    release::semver::GATE,
+    release::archives::GATE,
+    release::notes::GATE,
     facts::GATE,
     engines::GATE,
     engines::commands::AVAILABLE,
