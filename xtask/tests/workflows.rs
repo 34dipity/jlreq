@@ -678,3 +678,11 @@ fn release_state_uses_the_rust_gate() {
     let script = read("scripts/verify-release-state.sh").expect("the script is readable");
     assert!(script.ends_with("exec cargo run --quiet --locked -p xtask -- release-state \"$@\"\n"));
 }
+
+#[test]
+fn release_semver_uses_the_rust_gate() {
+    let script = read("scripts/check-semver.sh").expect("the script is readable");
+    assert!(
+        script.ends_with("exec cargo run --quiet --locked -p xtask -- release-semver \"$@\"\n")
+    );
+}
