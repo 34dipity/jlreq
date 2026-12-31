@@ -19,7 +19,7 @@ why = "Full-em Western text stays upright in `3.2.3/vertical-full-em-western-upr
 
 [[owned]]
 rule = "3.2.5"
-why = "Case `3.2.5/tate-chu-yoko-solid-centered-group` centers a solid group in the available line depth under `docs/adr/0030`, as `tate_chu_yoko_is_one_centered_solid_item_in_a_vertical_line` confirms, while `3.2.5/tate-chu-yoko-half-em-punctuation-boundaries`, `3.2.5/tate-chu-yoko-reverse-punctuation-boundaries-solid`, `3.2.5/tate-chu-yoko-full-stop-and-comma-before-half-em`, `3.2.5/tate-chu-yoko-full-stop-at-line-end-keeps-half-em`, `3.2.5/tate-chu-yoko-hiragana-katakana-neighbors-solid` and `tate_chu_yoko_punctuation_boundaries_follow_the_directional_half_em_rules` distinguish solid neighbors from punctuation that requires a half em."
+why = "Case `3.2.5/tate-chu-yoko-solid-centered-group` centers a solid group in the available line depth under `docs/adr/0030-a-construct-is-centered-in-its-line.md`, as `tate_chu_yoko_is_one_centered_solid_item_in_a_vertical_line` confirms, while `3.2.5/tate-chu-yoko-half-em-punctuation-boundaries`, `3.2.5/tate-chu-yoko-reverse-punctuation-boundaries-solid`, `3.2.5/tate-chu-yoko-full-stop-and-comma-before-half-em`, `3.2.5/tate-chu-yoko-full-stop-at-line-end-keeps-half-em`, `3.2.5/tate-chu-yoko-hiragana-katakana-neighbors-solid` and `tate_chu_yoko_punctuation_boundaries_follow_the_directional_half_em_rules` distinguish solid neighbors from punctuation that requires a half em."
 
 [[owned]]
 rule = "3.3.1"
@@ -415,7 +415,7 @@ why = "For `spacing.line_head_opening_bracket`, `3.1.5/pattern-2-first-and-wrapp
 
 [[owned]]
 rule = "3.1.6"
-why = "Under `docs/decisions/sentence-final-one-em-realization.md`, `3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides` checks medial spacing, `3.1.6/sentence-terminator-inserts-one-em` and `3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space` show the one-em gap after a terminator, and `3.1.6/sentence-terminator-space-is-withdrawn-at-wrap` and `3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head` show its withdrawal at a break."
+why = "Case `3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides` checks the quarter em in `docs/decisions/sentence-medial-dividing-mark.md`, `3.1.6/sentence-terminator-inserts-one-em` and `3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space` show the one-em gap under `docs/decisions/sentence-final-one-em-realization.md`, and `3.1.6/sentence-terminator-space-is-withdrawn-at-wrap` and `3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head` show its withdrawal at a break."
 
 [[owned]]
 rule = "3.5.4"
