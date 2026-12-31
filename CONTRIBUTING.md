@@ -58,11 +58,17 @@ Run `just local-check` on Linux or macOS with all reference toolchains available
 The recipe includes `ci`, the OCaml and Racket gates, proofs, fuzzing, Miri, coverage, the full census, and mutation tests.
 The manual **Release check** workflow runs the same gates in parallel jobs and runs `just test-ci` on Windows and macOS.
 It builds the release artifacts after every gate passes.
-The `recipes` input runs the named recipes alone and builds nothing, so a branch can check one heavy gate:
+Use the `recipes` input to check selected recipes on a branch without packaging the release artifacts.
 
 ```sh
 gh workflow run release-check.yml --ref BRANCH -f recipes="smt miri-check"
 ```
+
+Run `just coverage` locally to measure the product crates and `xtask`.
+The workflow sorts the names of the ignored reader tests and assigns each test to one of twelve jobs in turn.
+Each job runs its tests serially and uploads a coverage profile.
+The reporting job lists the tests again and computes the expected profile name from the test names in each group.
+It combines all twelve profiles with a fresh run of the ordinary tests before enforcing the same line and region thresholds as the local command.
 
 Release verification requires identical layout results on Linux, Windows, and macOS.
 Investigate any difference in the integer coordinates.
