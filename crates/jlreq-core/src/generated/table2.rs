@@ -4,7 +4,7 @@
 
 //! Table 2, "Possibilities for Line-breaking between Characters" (Appendix C).
 //!
-//! Source: `spec/captured/table2.en.tsv` (`3e93d1104a5c730bc9eca01880ef989520b7c3ebb1ef98833be0424a44edbd66`).
+//! Source: `spec/captured/table2.en.tsv` (`3643642fe9cf5730cc98203712be39e200ae28567969cf7964dc6e3e8af744fd`).
 //! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`6b2f873c0dd16f38171ee8c5fcded64175c9b772a12d1942e0c8bf9ae5fbf00b`).
 //! JLReq 2020-08-11; 784 entries.
 
