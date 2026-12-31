@@ -72,6 +72,15 @@ fn inventory(list: &str) -> io::Result<Vec<&str>> {
             return Err(io::Error::other(format!("missing tests for {prefix}")));
         }
     }
+    let summary = format!("{} tests, 0 benchmarks", names.len());
+    if list.trim_end().lines().next_back() != Some(summary.as_str())
+        || names.windows(2).any(|pair| pair.first() == pair.last())
+        || names
+            .iter()
+            .any(|name| !MODULES.iter().any(|prefix| name.starts_with(prefix)))
+    {
+        return Err(io::Error::other("inconsistent reader inventory"));
+    }
     Ok(names)
 }
 
@@ -92,4 +101,42 @@ fn run_tests(arguments: &[&str], environment: &[(&str, &OsStr)]) -> io::Result<S
         )));
     }
     String::from_utf8(result.stdout).map_err(io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inventory;
+
+    #[test]
+    fn the_inventory_covers_each_module_without_losing_or_repeating_a_test() {
+        let listing = "lean::tests::a: test\nhaskell_proof::tests::b: test\nreference_tab_proof::tests::c: test\n\n3 tests, 0 benchmarks\n";
+        assert_eq!(
+            inventory(listing).expect("all modules"),
+            [
+                "haskell_proof::tests::b",
+                "lean::tests::a",
+                "reference_tab_proof::tests::c"
+            ]
+        );
+        for broken in [
+            listing.replace("3 tests", "4 tests"),
+            listing.replace("3 tests, 0 benchmarks", ""),
+            listing.replace("lean::tests::a", "other::tests::a"),
+            listing.replace("lean::tests::a: test\n", ""),
+            format!(
+                "lean::tests::a: test\n{}",
+                listing.replace("3 tests", "4 tests")
+            ),
+            format!(
+                "other::tests::d: test\n{}",
+                listing.replace("3 tests", "4 tests")
+            ),
+        ] {
+            assert_eq!(
+                inventory(&broken).err().map(|error| error.kind()),
+                Some(std::io::ErrorKind::Other),
+                "incomplete or ambiguous inventory"
+            );
+        }
+    }
 }
