@@ -60,6 +60,7 @@ mod purity;
 #[cfg(test)]
 mod reader_proof;
 mod reference_tab_proof;
+mod release;
 mod repository;
 mod rule_address;
 mod shared;

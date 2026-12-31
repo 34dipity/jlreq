@@ -1211,29 +1211,8 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
 }
 
 fn is_initial_release_heading(line: &str) -> bool {
-    let Some(date) = line.strip_prefix("## [0.1.0] - ") else {
-        return false;
-    };
-    let [
-        year_0,
-        year_1,
-        year_2,
-        year_3,
-        b'-',
-        month_0,
-        month_1,
-        b'-',
-        day_0,
-        day_1,
-    ] = date.as_bytes()
-    else {
-        return false;
-    };
-    [
-        year_0, year_1, year_2, year_3, month_0, month_1, day_0, day_1,
-    ]
-    .into_iter()
-    .all(u8::is_ascii_digit)
+    line.strip_prefix(&format!("## [{}] - ", crate::release::VERSION))
+        .is_some_and(crate::release::valid_date)
 }
 
 fn path_is_file(path: &Path) -> io::Result<bool> {
@@ -1890,10 +1869,32 @@ mod tests {
 
     #[test]
     fn a_finalized_initial_release_heading_has_one_exact_shape() {
-        assert!(is_initial_release_heading("## [0.1.0] - 2026-12-31"));
-        assert!(!is_initial_release_heading("## [0.1.1] - 2026-12-31"));
-        assert!(!is_initial_release_heading("## [0.1.0] - 2026-8-28"));
-        assert!(!is_initial_release_heading("## [0.1.0] 2026-08-28"));
+        let version = env!("CARGO_PKG_VERSION");
+        for date in ["2026-12-31", "2000-02-29", "2028-02-29"] {
+            assert!(is_initial_release_heading(&format!(
+                "## [{version}] - {date}"
+            )));
+        }
+        for date in [
+            "2026-8-28",
+            "2026-02-29",
+            "2100-02-29",
+            "1999-12-31",
+            "2026-04-31",
+            "2026-00-03",
+            "2026-12-00",
+            "2026-12-31-01",
+        ] {
+            assert!(!is_initial_release_heading(&format!(
+                "## [{version}] - {date}"
+            )));
+        }
+        assert!(!is_initial_release_heading(&format!(
+            "## [{version}.1] - 2026-12-31"
+        )));
+        assert!(!is_initial_release_heading(&format!(
+            "## [{version}] 2026-08-28"
+        )));
     }
 
     #[test]
