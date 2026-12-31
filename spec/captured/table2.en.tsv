@@ -2,48 +2,24 @@
 # author = "appendix-c-en-transcriber"
 # date = "2026-08-07"
 #
-# Four cells print a bare footnote marker in table_en3.pdf with no accompanying `×` or
-# `not` mark (C.2 notes 9 through 12, confirmed by direct word extraction: only the
-# footnote glyph is present at each coordinate, matching table_ja3.pdf byte for byte).
-# Two of the four notes state a definite answer for the cell; two state a genuine
-# JLReq-undecided choice. Table 1's own precedent (B.2#3, B.2#5: substitute the note's
-# stated value for a bare marker rather than leaving the literal `blank`) is applied to
-# the first two and withheld from the second two:
+# In both table_en3.pdf and table_ja3.pdf, four cells show only a footnote marker.
+# Notes C.2#9 through C.2#12 supply the break rules.
+# For an unconditional rule, the capture follows the precedent of B.2#3 and B.2#5 in Table 1.
 #
-#   cl-24,cl-13 (C.2#9): the note's first sentence is unconditional -- "There is no line
-#   break opportunity between preceding grouped numerals (cl-24) and trailing postfixed
-#   abbreviations (cl-13)" -- and its "alternative approach" clause substitutes one
-#   character (PERCENT SIGN) into a different class (cl-19) rather than stating a second
-#   reading of this cell; it is not a policy choice over this coordinate. Recorded as
-#   `not`, not `blank`.
+# C.2#9 prohibits a break between cl-24 and cl-13, so the cell reads `not`.
+# The alternative assigns `%` to cl-19 and leaves the rule for cl-13 intact.
 #
-#   cl-27,cl-27 (C.2#12): the note's first sentence is equally unconditional -- "There is
-#   no line break opportunity between two consecutive Western characters (cl-27)" -- and
-#   its second sentence describes manual hyphenation as a distinct authored word, not a
-#   second reading of this cell. Recorded as `not`, not `blank`.
+# C.2#12 prohibits a break between consecutive cl-27 characters, so the cell reads `not`.
+# The second sentence describes manual hyphenation.
 #
-#   cl-24,cl-27 (C.2#10): the note states a genuine two-way choice ("one is to allow a
-#   line to break... and the other is not to") with no stated JLReq preference of its own.
-#   `spec/derived/questions.tsv`'s `kinsoku.grouped_numeral_before_western`
-#   (`Question::GROUPED_NUMERAL_BEFORE_WESTERN`) already exists for exactly this
-#   coordinate and reads `jlreq = breakable`, so the captured `blank` (breakable, no
-#   restriction) is this project's default reading of JLReq's own silence, not an
-#   unadjudicated token. The `unbreakable` alternative is not yet wired into
-#   `jlreq-spacing`'s evaluator (a self-disclosed gap alongside the crate's other
-#   not-yet-wired notes) and is left as future work rather than answered here.
+# C.2#10 permits either choice for cl-24 followed by cl-27.
+# The `blank` token records the `breakable` default for `kinsoku.grouped_numeral_before_western` in `spec/derived/questions.tsv`.
+# The `class_pair_allows_break` function in `jlreq-core` also supports the `unbreakable` setting.
 #
-#   cl-27,cl-13 (C.2#11): the note's default ("a line break opportunity generally
-#   exists... unless the preceding Western character is used as a symbol of a quantity or
-#   a European numeral") is role-conditional, not class-conditional: the general case
-#   (no such role) is the `blank` (breakable) already recorded, and the numeral/quantity
-#   exception is `Predicate::HasRole`-shaped future evaluator work, the same gap the
-#   crate's own module doc names for the notes it does not yet wire in.
+# C.2#11 permits a break between cl-27 and cl-13, so the cell reads `blank`.
+# The same function prohibits the break when the preceding character has the `QuantitySymbol` role or is an ASCII digit.
 #
-# `xtask attest`'s `table6-blank-faces-table2-not` reads the corrected `cl-24,cl-13` and
-# `cl-27,cl-27` cells as fully prohibited (matching Table 6's own `blank` at the same two
-# coordinates) with no exemption needed; `cl-24,cl-27` is the one coordinate that invariant
-# still exempts, narrowed to this exact coordinate rather than to every noted cell, on the
-# strength of the adjudication above.
+# Only cl-24 followed by cl-27 needs an exception to the `table6-blank-faces-table2-not` check in `xtask attest`.
 source	table	before	after	token	note
 table_en3.pdf	2	cl-01	cl-01	not	
 table_en3.pdf	2	cl-01	cl-02	not	

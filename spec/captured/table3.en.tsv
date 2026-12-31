@@ -74,24 +74,13 @@
 # states the full unadjusted amount and the floor after only that part reduces --
 # 3/4-1/2.
 #
-# cl-07,cl-05 (D.2#3) is NOT the same shape: D.2#3's Japanese text states plainly for
-# Table 3 that BOTH the comma's own half em (its own priority, stated elsewhere in
-# this file's cl-07 row as stage 5) and the trailing middle dot's quarter em (stage 4,
-# the same priority D.2#1 and D.2#2 give cl-05 in Table 3) reduce to solid --
-# "前に配置する読点類（cl-07）の二分アキ及び後ろに配置する中点類（cl-05）の四分アキを
-# ベタ組まで詰める調整が可能である". A single cell of one color cannot encode two
-# different stages for its two components, so the crate's evaluator does not read
-# this cell at all for this one coordinate: `jlreq-spacing::evaluate::special_reduction`
-# hand-splits it into its true two-stage form (stage 4 for the middle dot's own
-# component, stage 5 for the comma's own component, both floors zero), which is the
-# worked example ADR-0014 itself cites. This TSV's single (floor, stage) pair is kept
-# only for provenance and for `xtask attest`'s cross-checks, which cannot express two
-# stages either; it records the cell's *final* achievable floor (0, once stage 5's
-# cumulative reduction has applied) at the *later* of the two governing stages (5),
-# because a token of "stage 4" would misstate the cell as reaching 0 before the
-# comma's own component is eligible to move. Earlier revisions of this file gave this
-# cell "3/4-1/2 stage 4" by over-applying cl-06,cl-05's one-part shape to a cell that
-# is genuinely two-part; that reading is retired here.
+# For cl-07 followed by cl-05, the Japanese text of D.2#3 permits both spaces to reach zero in Table 3.
+# The middle dot can lose its quarter em at stage 4.
+# The comma can lose its half em at stage 5.
+# ADR-0014 gives each neighbor its own reduction rule.
+# A single stage number can't encode both priorities.
+# The token `3/4-0 stage 5` records the earliest stage at which the entire space can disappear.
+# The `append_special_reduction_sites` function in `jlreq-core` assigns each space its own stage.
 #
 # The cl-05 line-end cell cites D.2#5.
 # Table 1 assigns the trailing quarter em to the middle dot.
