@@ -58,6 +58,7 @@ mod placeholder;
 mod policy;
 mod process;
 mod purity;
+mod reader_coverage;
 #[cfg(test)]
 mod reader_proof;
 mod reference_tab_proof;
@@ -112,6 +113,7 @@ pub const GATES: &[Gate] = &[
     lean_canary::GATE,
     miri::GATE,
     mutation_catalog::GATE,
+    reader_coverage::GATE,
     smt::GATE,
     test_series::GATE,
     native_sum::GATE,
