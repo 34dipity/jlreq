@@ -1587,6 +1587,51 @@ mod tests {
     }
 
     #[test]
+    fn each_policy_summary_links_to_its_reading_and_both_indexes_cover_the_pair() -> io::Result<()>
+    {
+        let root = shared::workspace_root()?;
+        let paths = tracked_files(&root)?;
+        let names = |directory: &str| -> io::Result<BTreeSet<String>> {
+            let base = root.join(directory);
+            paths
+                .iter()
+                .filter(|path| {
+                    path.parent() == Some(base.as_path())
+                        && path.extension().is_some_and(|s| s == "md")
+                        && path.file_name().is_some_and(|n| n != "README.md")
+                })
+                .map(|path| shared::repository_path(path, &base))
+                .collect()
+        };
+        let summaries = names("docs/decisions")?;
+        assert!(!summaries.is_empty());
+        assert_eq!(summaries, names("docs/readings")?);
+        let targets = |document: &str| -> io::Result<BTreeSet<String>> {
+            Ok(local_links(&fs::read_to_string(root.join(document))?)
+                .into_iter()
+                .map(|link| link.target)
+                .collect())
+        };
+        let decisions = targets("docs/decisions/README.md")?;
+        let readings = targets("docs/readings/README.md")?;
+        let mut missing = Vec::new();
+        for name in summaries {
+            let path = format!("docs/decisions/{name}");
+            if !targets(&path)?.contains(&format!("../readings/{name}")) {
+                missing.push(format!("{path} does not link to its reading"));
+            }
+            if !decisions.contains(&name) {
+                missing.push(format!("missing summary for {name}"));
+            }
+            if !readings.contains(&name) {
+                missing.push(format!("missing reading for {name}"));
+            }
+        }
+        assert_eq!(missing, Vec::<String>::new());
+        Ok(())
+    }
+
+    #[test]
     fn trace_generation_repairs_only_the_facade_copy() {
         let [[core, facade], [first, second]] = super::DUPLICATED;
         let scratch = crate::write::Scratch::new(
