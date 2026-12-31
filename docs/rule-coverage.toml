@@ -147,7 +147,7 @@ why = "The script follows the rotated base in `3.7.1/vertical-script-turns-with-
 
 [[owned]]
 rule = "3.1.10"
-why = "Case `quick-start/two-lines` supplies the control break between ideographs, while `C.2-note-9/grouped-numeral-percent-stays-together`, `C.2-note-11/quantity-symbol-is-unbreakable`, and `C.2-note-12/repeated-western-clusters-stay-together` show the restrictions on numerals, units, and Western text."
+why = "Case `quick-start/two-lines` supplies the control break between ideographs, while `C.2-note-9/grouped-numeral-percent-stays-together`, `C.2-note-11/quantity-symbol-is-unbreakable`, and `C.2-note-12/repeated-western-clusters-stay-together` show the restrictions on numerals, quantity symbols, and Western text."
 
 [[owned]]
 rule = "C.3"
@@ -295,7 +295,7 @@ why = "The default in `C.2-note-10/grouped-numeral-western-default` keeps a grou
 
 [[owned]]
 rule = "C.2#11"
-why = "In `C.2-note-11/quantity-symbol-is-unbreakable`, `％` stays with a Western quantity symbol under the exception for quantity symbols and European numerals in `docs/decisions/european-numeral-by-code-point.md`."
+why = "Case `C.2-note-11/quantity-symbol-is-unbreakable` keeps `％` with the quantity symbol, and `table_two_note_eleven_distinguishes_text_quantity_symbols_and_digits` checks unmarked digits as specified in `docs/decisions/european-numeral-by-code-point.md`."
 
 [[owned]]
 rule = "3.5.1"
