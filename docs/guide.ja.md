@@ -532,25 +532,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`traced` が返す `TracedLayoutEngine` は、`LayoutEngine` と同一の本体を通ります。
-記録は実行時の選択であって 2本目のコード経路ではないので、トレースが説明するのは記録していない呼び出しが行ったことそのものです。
-エラーになった場合もトレースは残ります — 拒否された段落の理由こそ最も必要だからです。
+`traced`が返す`TracedLayoutEngine`と`LayoutEngine`は同じ組版処理を使います。
+エラーが起きた場合も、エラーまでの記録が残ります。
 
-読み方と語彙は [`design/tracing.md`](design/tracing.md)、
-レイアウトが自己整合しているかを機械的に確かめる不変条件ハーネスは [`design/invariants.md`](design/invariants.md)、
-このチャネルを結果や診断と分けた理由は [ADR-0028](adr/0028-the-trace-is-not-a-diagnostic.md) にあります。
-動く例は [`crates/jlreq/examples/explain.rs`](../crates/jlreq/examples/explain.rs) です。
+記録の読み方は[判断の記録](design/tracing.md)、組版結果の整合性は[不変条件の検査](design/invariants.md)に記載しています。
+[ADR-0028](adr/0028-the-trace-is-not-a-diagnostic.md)は記録を組版結果や診断と分けた理由を説明しています。
+実行例は[`explain.rs`](../crates/jlreq/examples/explain.rs)で確認できます。
 
-## 決定論の境界
+### 結果が一致する条件
 
-明示的なフォントbytes、face index、本文、オプションが同じなら、対応OS間で26.6結果は bit単位で同一です。
-`system-fonts` による探索はOSのフォント集合とFontiqueの結果に依存するため、この保証の外です。
-ただし登録時に選ばれたbytes、face index、既定軸、
-合成状態は `FontResource` にコピーされ、その完成レイアウトだけで同じ外観を再現できます。
-キャッシュの有無、`layout` と再利用可能な `LayoutEngine` の違いは結果に影響しません。
+明示したフォントのバイト列、書体のインデックス、本文、設定が同じなら、対応するOS間で26.6固定小数点数の結果がビット単位で一致します。
+`system-fonts`による探索はOSのフォント集合とFontiqueに依存します。
+`FontResource`は登録時のバイト列、書体のインデックス、既定の軸値、合成状態を保持するため、探索を繰り返さずに描画できます。
+キャッシュの有無や`LayoutEngine`の再利用は組版結果に影響しません。
 
-`jlreq-core` は引き続き依存なしの `no_std + alloc` 固定小数組版層です。
-既にシェーピング済みのclusterを持つ実装だけが直接利用し、通常のアプリケーションは高水準の `jlreq` APIを利用してください。
+## 適合性と開発
 
-エラーコードは [`error-codes.md`](error-codes.md)、公開名は [`public-api.toml`](public-api.toml)、設計上の境界は [`design/api-spine.md`](design/api-spine.md) に固定されています。
-実行可能なサンプルは [`crates/jlreq/examples/`](../crates/jlreq/examples/) にあります。
+`jlreq-conformance`はNDJSON形式で要求と応答をやり取りします。
+段落には`jlreq.conformance.paragraph/1`、文書には`jlreq.conformance.document/1`を使います。
+両方式とも仕様の識別子は`jlreq-2020-08-11+unicode-17.0.0`です。
+[通信仕様](design/conformance.md)と[4実装の比較結果](generated/conformance-summary.md)で検査範囲を確認できます。
+JIS X 4051への完全な適合は表明していません。
+
+[座標の回帰テスト](../crates/jlreq/tests/geometry.rs)は[報告済みの入力](https://github.com/34dipity/jlreq/issues/45)と組版エンジンを再利用した場合の結果を検査します。
+ソースのルートで`just check`を実行すると、書式や設計上の制約を検査できます。
+`just test`はワークスペースのテストと文書内のテストを実行します。
+`just examples`は文書の用例を検査します。
+`just package`は3クレートを個別に検査し、`just release-check`は公開前の受け入れ検査を実行します。
+検査でクレートを公開する操作はありません。
+
+[エラーコード一覧](error-codes.md)、[公開API](public-api.toml)、[APIの設計](design/api-spine.md)に各識別子の意味を記載しています。
+[実行例](../crates/jlreq/examples/)と[英語版のガイド](guide.md)も参照できます。
+
+## ライセンス
+
+[`MIT`](../LICENSE-MIT)または[`Apache-2.0`](../LICENSE-APACHE)を選べます。
+`reuse lint`で著作権とライセンスの表示を検査できます。
