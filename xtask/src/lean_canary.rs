@@ -20,10 +20,18 @@ const UNFINISHED: &str = "Canary.unfinished: sorryAx (an unfinished proof)";
 const HYPOTHETICAL: &str =
     "Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)";
 
-fn compiled(reason: &str) -> bool {
-    reason
-        .strip_prefix("Canary.compiled: Canary.compiled._native.native_decide")
-        .is_some_and(|suffix| suffix.ends_with(" (trust in compiled code)"))
+fn compiled(reason: &str) -> Option<&str> {
+    let helper = reason
+        .strip_prefix("Canary.compiled: ")?
+        .strip_suffix(" (trust in compiled code)")?;
+    let suffix = helper.strip_prefix("Canary.compiled._native.native_decide")?;
+    if !suffix.is_empty() && !suffix.starts_with(['.', '_']) {
+        return None;
+    }
+    suffix
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_'))
+        .then_some(helper)
 }
 
 fn rejected(code: Option<i32>, errors: &str) -> bool {
@@ -31,11 +39,14 @@ fn rejected(code: Option<i32>, errors: &str) -> bool {
         .lines()
         .filter_map(|line| line.strip_prefix("jlreq-audit: REJECT "))
         .collect::<Vec<_>>();
+    let Some(helper) = reasons.iter().find_map(|reason| compiled(reason)) else {
+        return false;
+    };
+    let generated = format!("{helper}: {helper} (trust in compiled code)");
     code == Some(1)
-        && reasons.len() == 3
         && reasons.contains(&UNFINISHED)
         && reasons.contains(&HYPOTHETICAL)
-        && reasons.into_iter().any(compiled)
+        && (reasons.len() == 3 || (reasons.len() == 4 && reasons.contains(&generated.as_str())))
 }
 
 fn require_module(path: &Path) -> io::Result<()> {
@@ -91,7 +102,7 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
     eprint!("{errors}");
     if !rejected(result.status.code(), &errors) {
         return Err(io::Error::other(format!(
-            "expected three canary rejections and exit code 1, got {}",
+            "expected all three canary theorems to fail the audit with exit code 1, got {}",
             result.status
         )));
     }
@@ -143,5 +154,33 @@ mod tests {
             &format!("{errors}jlreq-audit: REJECT unrelated\n")
         ));
         assert!(!rejected(Some(1), &errors.replace("REJECT", "ACCEPT")));
+    }
+
+    #[test]
+    fn match_the_native_decision_helper_to_its_canary() {
+        let errors = "jlreq-audit: REJECT Canary.compiled: Canary.compiled._native.native_decide.ax_1_1 (trust in compiled code)\n\
+            jlreq-audit: REJECT Canary.compiled._native.native_decide.ax_1_1: Canary.compiled._native.native_decide.ax_1_1 (trust in compiled code)\n\
+            jlreq-audit: REJECT Canary.hypothetical: a hypothesis inside its conclusion (no witness shows it can hold)\n\
+            jlreq-audit: REJECT Canary.unfinished: sorryAx (an unfinished proof)\n\
+            jlreq-audit: 3 exported theorem(s) and 4 declaration(s) of Canary read, 4 rejected\n";
+        assert!(rejected(Some(1), errors));
+        assert!(!rejected(
+            Some(1),
+            &errors.replace("native_decide", "native_decideUnrelated")
+        ));
+        let wrong_name = errors.replacen("ax_1_1", "ax_1_2", 1);
+        assert!(!rejected(Some(1), &wrong_name));
+        let wrong_helper = errors.replace("ax_1_1: Canary", "ax_1_2: Canary");
+        assert!(!rejected(Some(1), &wrong_helper));
+        let wrong_reason = errors.replace(
+            "compiled code)\njlreq-audit: REJECT Canary.hypothetical",
+            "unknown source)\njlreq-audit: REJECT Canary.hypothetical",
+        );
+        assert!(!rejected(Some(1), &wrong_reason));
+        assert!(!rejected(Some(0), errors));
+        assert!(!rejected(
+            Some(1),
+            &format!("{errors}jlreq-audit: REJECT unrelated\n")
+        ));
     }
 }
