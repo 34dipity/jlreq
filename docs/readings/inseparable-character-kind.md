@@ -6,9 +6,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Reading: what makes two adjacent inseparable characters (cl-08) "of different kinds" in §E.2 note 4
 
-- Applies to: `jlreq_spacing::evaluate::boundary` (§E.2 note 4's `cl_08_same_kind`, read by `note_governed_expansion`)
-- Standing: `Unstated`
-- JLReq: §E.2#4, §C.2#5, §C.3, §A.8
+The [expansion rule](../../crates/jlreq-core/src/pipeline/adjustment.rs) uses the [class comparison](../../crates/jlreq-core/src/pipeline/placement.rs) `cl_08_same_kind`.
+Appendix E.2 note 4 leaves the grouping of inseparable characters unstated.
+Appendices A.8, C.2 note 5, and C.3 help distinguish the readings.
 
 ## The silence
 
@@ -25,15 +25,13 @@ Nothing in §E.2 note 4 itself says whether "kind" means "this exact code point 
 
 ## The reading
 
-> **Both readings are now selectable.** `spacing.inseparable_kind` is a published policy
-> question — `mark-family` for the reading below and `member` for R1 — and the conformance
-> suite carries both at one of the six ordered pairs where they part.
-> `docs/conformance-deferrals.toml`'s own `E.2#4` entry recorded that those six cells could
-> not be published until such a question existed.
+The policy `spacing.inseparable_kind` offers two readings.
+The `member` answer compares the characters by code point.
+The `mark-family` answer treats the three components of vertical kana repeat marks as one kind and keeps the em dash, horizontal ellipsis, and two dot leader separate.
 
-
-**Four kinds among cl-08's six members: the em dash alone, the horizontal ellipsis alone, the two dot leader alone, and the vertical kana repeat mark's three code points — U+3033, U+3034 and U+3035 — together as one kind.** Two occurrences are "of different kinds" exactly when they fall in different groups of this partition, symmetrically: kind is a property of each character, not a fact about which one came first (unlike §C.2 note 5's own five *ordered* pairs, discussed below).
-`jlreq_spacing::evaluate::cl_08_same_kind(before, after)` answers `true` when `before == after` (an identical character is certainly its own kind) or when both members are drawn from `{U+3033, U+3034, U+3035}`, and `false` otherwise — including when either side resolves no member at all, the same total absence `crates/jlreq-spacing/src/evaluate.rs`'s own `inseparable_member_pair` states for the identical reason.
+Both readings treat equal characters as the same kind.
+The `mark-family` answer also groups any pair from `U+3033`, `U+3034`, and `U+3035`.
+The predicate returns false if either cluster lacks a single character to compare.
 
 The full grid, all thirty-six ordered pairs, against three candidate readings — R1 (a "kind" is exactly one code point: same iff `before == after`), R2 (the reading above: same iff the two members share one of the four groups), and R3 (a "kind" is defined by the complement of §C.2 note 5's own five named pairs: same iff the ordered pair is one of those five):
 
@@ -129,9 +127,7 @@ A revision of §E.2 note 4, or a JIS X 4051 commentary on it, that names "kind" 
 
 Evidence that JLReq intends U+3033 and U+3034 to be treated as different kinds from one another specifically — a passage distinguishing "the voiced kunojiten's own kind" from "the unvoiced kunojiten's own kind" as two things, rather than treating both uniformly as "vertical kana repeat marks" the way §A.8's own class heading does — would be the direct evidence this reading's own "Why" section says it lacks for the transitive step, and would need `cl_08_same_kind` to special-case that one ordered pair (and its reverse) rather than falling out of the four-group partition automatically.
 
-The conformance suite now carries §E.2 note 4 at the two cells both readings agree on, and for different reasons: `E.2/two-em-dashes/an-identical-inseparable-character-is-not-a-different-kind` is the grid's own diagonal, where R1 and R2 both answer "same" because an identical character is certainly its own kind; `E.2/em-dash-then-horizontal-ellipsis/two-kinds-open-a-third-stage-quarter-em` is a cross-family, off-diagonal cell, where R1 and R2 both answer "different" because no reading links an em dash to a horizontal ellipsis at all.
-Neither case touches the six ordered pairs where R1 and R2 diverge, and none can: `xtask/src/conform.rs`'s own `check_standing` requires an `unstated` or `adjudicated` case to publish at least two `permitted` readings, and no question in `spec/derived/questions.tsv` is addressed to `E.2#4` (checked directly: no row's `address` column reads it) to key a second reading on.
-`docs/decisions/README.md`'s own rule — that the conformance suite carries every reading here with all of its readings — is consequently unmet for R1 today, not by oversight but for want of a policy-selectable home for it.
-A `spacing.inseparable_kind` question added to `xtask/src/policy.rs`, on the model of `classification.ambiguous_context` and `adjustment.remainder` — both `Permission::Silent`, both quoting their own address's sentence verbatim as each answer's `statement` — is the specific change that would give R1 that home: once such a question exists, a case landing on one of the six divergent pairs could carry `standing: adjudicated` with both readings under `permitted`,
-exactly as this file's own grid already distinguishes them.
-Evidence that publishers actually open inter-character spacing between the two halves of one kunojiten mark (splitting 〳〵 or 〴〵 across an expanded quarter em rather than treating them as one glyph pair) would then be recorded as a `disagreements` entry on that case, once it exists — not before.
+The [coverage ledger](../rule-coverage.toml) cites both readings for `E.2#4` in the [suite](../../crates/jlreq-conformance/suite.ndjson).
+Compare `E.2-note-4/kunojiten-pair-is-one-kind-and-stays-solid` with `E.2-note-4/kunojiten-pair-is-two-kinds-and-opens`.
+On the same input, the two halves of the repeat mark start 1000 units apart under `mark-family` and 1750 units apart under `member`.
+The case `E.2-note-4/different-inseparable-pair-expands` checks expansion between a dash and an ellipsis.
