@@ -865,17 +865,26 @@ Check the command's diagnostic before using the file.
 `just census-all` records the process ID in `target/census/running` before it builds the probe and the engines.
 A second full census stops before it can change the report or the answers.
 
-If an interruption leaves a marker, run `mkdir target/census/recovering` once to reserve the directory for recovery.
-If the command fails, leave both paths alone and use a separate checkout.
-While the directory exists, a new full census stops before it can build the engines or change the report.
+A comparison with one engine records its process ID in `target/census/selected/<engine>/running`.
+For example, `just census-engine haskell spacing` reserves `target/census/selected/haskell/running`.
+A second comparison with Haskell stops before it can change the captures or report.
+The reservation leaves the other engines available.
 
-After you create the directory, read `target/census/running` again and identify the interrupted run.
+If an interruption leaves a marker, identify the run and read the process ID in `running`.
+Work in the directory that contains the marker.
+For a full census, use `target/census`.
+For a comparison with one engine, use `target/census/selected/<engine>`.
+Run `mkdir recovering` once in that directory to reserve it for recovery.
+If the command fails, leave both paths alone and use a separate checkout.
+While the directory exists, a new comparison in the same scope stops before it can change the report or the answers.
+
+After you create the directory, read `running` again and confirm that it still identifies the interrupted run.
 Check that `xtask`, the build tools, the probe, all the engines, and their descendants have stopped.
 A child can still write to a file after its parent exits.
 If the marker has changed or a writer might still be active, leave the marker alone.
 Remove the marker only after you confirm that it belongs to the interrupted run and all writers have stopped.
 If the marker disappears, leave any replacement in place.
-Use `rmdir target/census/recovering` to release only the directory you created.
+Use `rmdir recovering` to release only the directory you created.
 If ownership of either path is unclear, use a separate checkout.
 
 The build and the comparison read the same list of engines from `target/census/engines.txt`.
