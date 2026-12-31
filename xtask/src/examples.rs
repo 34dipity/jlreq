@@ -523,7 +523,7 @@ fn main() { let _ = 1; }
 ```
 
 ```sh
-cargo add jlreq
+cargo add --path ../jlreq/crates/jlreq
 ```
 ";
         let (fences, violations) = extract(text);
@@ -693,5 +693,53 @@ fn main() {}
     #[test]
     fn the_gate_holds_over_this_repository() {
         assert_eq!(run(&[]).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn both_guides_cover_the_same_topics_and_add_the_local_crate() {
+        fn topics(guide: &str) -> Vec<&str> {
+            guide
+                .lines()
+                .filter_map(|line| line.strip_prefix("## "))
+                .collect()
+        }
+        let root = workspace_root().expect("locate the source checkout");
+        let read = |file: &str| fs::read_to_string(root.join(file)).expect("read the guide");
+        let english = read("docs/guide.md");
+        let japanese = read("docs/guide.ja.md");
+        let sections = [
+            ("Work from source", "ソースから使う"),
+            ("Quick start", "最短の利用手順"),
+            ("Coordinate system", "座標系"),
+            ("Composition policy", "組版方針"),
+            (
+                "Fonts, fallback, vertical text, and bidi",
+                "フォント、フォールバック、縦書き、双方向テキスト",
+            ),
+            (
+                "Typed documents and all nine inline constructs",
+                "型付き文書と9種類の行内構造",
+            ),
+            ("Compose pages", "ページの組版"),
+            ("Low-level composition", "低水準の組版"),
+            ("Conformance and development", "適合性と開発"),
+            ("License", "ライセンス"),
+        ];
+        assert_eq!(topics(&english), sections.map(|(title, _)| title));
+        assert_eq!(topics(&japanese), sections.map(|(_, title)| title));
+
+        for doc in [english, japanese, read("crates/jlreq/README.md")] {
+            let commands = doc
+                .lines()
+                .filter(|line| line.starts_with("cargo add "))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                commands,
+                [
+                    "cargo add --path ../jlreq/crates/jlreq",
+                    "cargo add --path ../jlreq/crates/jlreq --features system-fonts",
+                ]
+            );
+        }
     }
 }
