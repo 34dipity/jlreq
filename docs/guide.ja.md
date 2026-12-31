@@ -321,20 +321,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## 編集UI（キャレット・選択・単語）
+### キャレットと選択範囲
 
-`hit_test` は `(byte_offset, affinity)` を返します。
-caretを戻すときは両方を `caret_rect` に渡してください。
-`Affinity` を省くと、折返し位置、改行、bidi境界のどちら側かを一意に決められません。
-レイアウトはエディタ操作一式も備えます。
+`hit_test`は`(byte_offset, affinity)`を返します。
+`caret_rect`には両方の値を渡します。
+`Affinity`は折り返し、改行、双方向テキストの境界でキャレットを置く側を決めます。
 
-- `next_visual_caret` / `prev_visual_caret`: 見た目の並び順で1つ進む・戻る（bidiでも視覚順、行末では次の行へ続きます）
-- `caret_previous_line` / `caret_next_line`: インライン位置を保ったまま隣の行へ（縦書きでは隣の列に相当します）
-- `next_grapheme_boundary` / `prev_grapheme_boundary`: 結合文字や絵文字を壊さないカーソル単位
-- `word_range_at` / `sentence_range_at`: 辞書ベースの分かち書きで、日本語のダブルクリック選択がそのまま動きます
-- `GlyphPlacement::construct`: グリフが属する構造の序数。
-  `Document::construct` と突き合わせれば「ルビごと選択」が1回の照会で書けます
-- `selection_rects` は視覚順で連続する選択runごとの矩形（bidiの未選択領域を覆わない厳密形）、`selection_rects_filled` は行末まで塗るエディタ向けの形です
+`next_visual_caret`と`prev_visual_caret`は表示順にキャレットを移します。
+`caret_previous_line`と`caret_next_line`はインライン軸上の位置を保ちながら隣の行や列へ移します。
+`next_grapheme_boundary`と`prev_grapheme_boundary`は結合文字や絵文字の途中で分割しないように書記素の境界を返します。
+
+`word_range_at`は単語、`sentence_range_at`は文の範囲を返します。
+日本語の単語の境界は辞書を使って求めます。
+`GlyphPlacement::construct`が返す序数を`Document::construct`に渡すと、ルビなどの構造全体を取得できます。
+
+`selection_rects`は表示順で連続する選択範囲ごとに矩形を返します。
+`selection_rects_filled`は行末まで塗る場合に使います。
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
@@ -359,15 +361,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## エラーと診断
+### エラーと診断
 
-不正な入力や資源上限は部分結果なしの `LayoutError` になり、`code()`（安定した機械可読コード）、`message()`（安定した一文の説明）、`range()`（責任範囲）を持ちます。
-完全なレイアウトと両立する事象 — グリフ欠落、行あふれ、widow、未知の書体名 — は `TextLayout::diagnostics` に載ります。
-コードの一覧は [`error-codes.md`](error-codes.md) に固定されています。
+入力に誤りがある場合や資源の上限に達した場合は、`LayoutError`を返し、組版結果の一部が残ることはありません。
+`code()`で識別子、`message()`で理由、`range()`で該当範囲を確認できます。
+グリフの欠落、行のあふれ、段落末の孤立行、未知の書体名は`TextLayout::diagnostics`で確認できます。
 
-[`LayoutError::CoreComposition`](error-codes.md#composition-errors) · [`Diagnostic::message()`](error-codes.md#layout-diagnostics) · [`diagnostics.rs`](../crates/jlreq/examples/diagnostics.rs)
+[エラーコード一覧](error-codes.md)は、[組版エラー](error-codes.md#composition-errors)と[組版結果に伴う診断](error-codes.md#layout-diagnostics)を区別します。
+[`diagnostics.rs`](../crates/jlreq/examples/diagnostics.rs)に診断を読む例があります。
 
-## ページ・段組に流し込む（block軸の分割）
+## ページの組版
+
+`LayoutOptions::for_pages`に`PageFormat`を渡すと、行と段の分割を同時に決められます。
+ページごとの結果は`pages()`、見開きごとの結果は`spreads()`で取得します。
+連続した本文を後からページや段に分ける場合は`TextLayout::flow`を使います。
 
 ```rust,no_run
 # use std::error::Error;
@@ -393,24 +400,21 @@ for region in layout.flow(&plan)?.regions() {
 # }
 ```
 
-**「詰めるだけ」との違い。
-** 入らなくなるまで詰めるのは走査であって、走査では何も買えません。
-区画末に残された段落の頭（orphan）と、次の区画頭に取り残された段落の尾（widow）は、**その前の区画をあえて短く**することでしか避けられず、それは全体を見た探索です。
-`flow` は inline 軸の行分割と同じ形の最短経路探索でそれを行います。
+`flow`は区画の境界を最短経路探索で決めます。
+例えば、段落の最後の1行だけが後続の区画に残る場合は、手前の区画を短くすると孤立行を避けられます。
 
-改ページ・改段は `flow_breaking_before` で呼び出し側が指定します。
-区画数を `count` で打ち切ると、入らなかった行は黙って落ちるのではなく `layout.regions-exhausted` として報告され、`Flow::placed` がどこまで置けたかを返します。
-1行より低い区画も行は必ず置かれ（ADR 0010）、`layout.region-overfull` が出ます。
-`LayoutOptions::for_pages` で組んだレイアウトは、行を各ページへ割り当て済みです。
-`flow` は、ページを持つレイアウトを `option.page-format` で拒否します。
+`flow_breaking_before`で改ページや改段の位置を指定します。
+`count`で指定した区画数に本文が収まらなければ、`layout.regions-exhausted`を報告します。
+配置できた範囲は`Flow::placed`で確認できます。
+区画が1行よりも小さい場合も1行を配置し、`layout.region-overfull`を報告します。
 
-[`LayoutOptions::for_pages`](guide.md#compose-pages) · [`TextLayout::flow`](adr/0034-the-block-axis-is-a-search-with-no-specification.md)
+[`LayoutOptions::for_pages`](guide.md#compose-pages)を使うと、組版時に各行がページに割り当てられます。
+割り当て後に[`TextLayout::flow`](adr/0034-the-block-axis-is-a-search-with-no-specification.md)や`flow_breaking_before`を呼び出すと、`option.page-format`を返します。
 
-## そのレイアウトを1ファイルで渡す（再現バンドル）
+### 組版条件の保存と再現
 
-組版結果に納得がいかないとき、条件を文章で書き写すのではなく**そのまま渡せます**。
-`jlreq::replay::write` は `Document`・`LayoutOptions`・登録済み書体の**同一性**を `jlreq.replay/1` という1つのテキストファイルにまとめ、`jlreq::replay::read` が読み戻し、
-`Bundle::replay` が同じレイアウトをもう一度組みます。
+`jlreq::replay::write`は`Document`、`LayoutOptions`、登録した書体の識別情報を`jlreq.replay/1`形式のテキストにまとめます。
+`jlreq::replay::read`で読み戻し、`Bundle::replay`で組版を再実行できます。
 
 ```rust,no_run
 # use std::error::Error;
