@@ -52,6 +52,7 @@ mod lean;
 mod lean_canary;
 pub mod lints;
 mod miri;
+mod mutation_catalog;
 pub mod native_sum;
 mod placeholder;
 mod policy;
@@ -110,6 +111,7 @@ pub const GATES: &[Gate] = &[
     lean::GATE,
     lean_canary::GATE,
     miri::GATE,
+    mutation_catalog::GATE,
     smt::GATE,
     test_series::GATE,
     native_sum::GATE,
