@@ -69,11 +69,17 @@ jobs:
           pattern: mutants-*-of-4
           path: reports/mutation/
           merge-multiple: true
-      - run: just mutants-merge "$GITHUB_RUN_ID-*of4"
+      - name: Merge the four shards of each package
+        run: |
+          status=0
+          for package in jlreq jlreq-core jlreq-conformance; do
+            just mutants-merge "$GITHUB_RUN_ID-$package-?of4" "mutation-report-$package.json" || status=1
+          done
+          exit "$status"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
-          path: mutation-report.json
-          if-no-files-found: ignore
+          path: mutation-report-*.json
+          if-no-files-found: error
           retention-days: 14
