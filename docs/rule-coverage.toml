@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+[[editorial]]
+rule = "3.1.1"
+why = "Section 3.1.1 of `spec/snapshot/index.html` describes which punctuation marks an editor can choose for each writing mode before the engine receives the source text."
+
+[[owned]]
+rule = "3.1.3"
+why = "Cases `3.1.3/vertical-digit-group-comma-withdraws-half-em`, `3.1.3/vertical-decimal-middle-dot-withdraws-quarter-ems`, and `3.1.3/decimal-middle-dot-exception-is-vertical-only` distinguish vertical spacing exceptions for commas and decimal points, while `3.1.3/construct-middle-dots-are-solid-in-locale-union` keeps middle dots solid in the roles listed in `spec/derived/defects.tsv`."
+
+[[editorial]]
+rule = "3.2.1"
+why = "In §3.2.1 of `spec/snapshot/index.html`, editors choose the spelling of Western expressions and units before layout, while §3.2.6 covers the character classes of the supplied text."
+
+[[owned]]
+rule = "3.2.3"
+why = "Full-em Western text stays upright in `3.2.3/vertical-full-em-western-upright`, proportional text rotates in `3.2.3/vertical-proportional-western-rotated`, and two digits run horizontally in `3.2.3/vertical-two-digits-tate-chu-yoko`, as `vertical_western_text_exposes_upright_rotated_and_tate_chu_yoko_methods` also confirms."
+
+[[owned]]
+rule = "3.2.5"
+why = "Case `3.2.5/tate-chu-yoko-solid-centered-group` centers a solid group in the available line depth under `docs/adr/0030`, as `tate_chu_yoko_is_one_centered_solid_item_in_a_vertical_line` confirms, while `3.2.5/tate-chu-yoko-half-em-punctuation-boundaries`, `3.2.5/tate-chu-yoko-reverse-punctuation-boundaries-solid`, `3.2.5/tate-chu-yoko-full-stop-and-comma-before-half-em`, `3.2.5/tate-chu-yoko-full-stop-at-line-end-keeps-half-em`, `3.2.5/tate-chu-yoko-hiragana-katakana-neighbors-solid` and `tate_chu_yoko_punctuation_boundaries_follow_the_directional_half_em_rules` distinguish solid neighbors from punctuation that requires a half em."
+
+[[owned]]
+rule = "3.3.1"
+why = "Cases `3.3.1/mono-ruby-preserves-per-base-associations`, `3.3.1/group-ruby-preserves-whole-word-association`, and `3.3.1/jukugo-ruby-splits-only-at-run-boundary` match the base associations in `ruby_kinds_preserve_base_associations_and_break_semantics`, while `3.3.1/mono-ruby-internal-boundary-expands` permits expansion between mono ruby runs and `3.3.1/jukugo-ruby-internal-boundary-does-not-expand` keeps jukugo runs together."
+
+[[editorial]]
+rule = "3.3.2"
+why = "Section 3.3.2 of `spec/snapshot/index.html` advises editors which characters in a compound to annotate and whether to repeat ruby, choices the caller makes when specifying the base range."
+
+[[non-observable]]
+rule = "3.3.3"
+why = "Section 3.3.3 of `spec/snapshot/index.html` permits alternatives to half-size ruby, and the protocol supplies shaped annotations with a size the caller has already chosen."
+
+[[owned]]
+rule = "3.3.4"
+why = "Cases `3.3.4/ruby-above-horizontal-mixed-size` and `3.3.4/ruby-right-vertical-mixed-size` place ruby on the top or right side of the base, and `ruby_is_on_block_start_and_reserves_the_largest_annotation_size` checks the space for the largest annotation."
+
+[[owned]]
+rule = "3.4.1"
+why = "Cases `3.4.1/warichu-two-balanced-sublines-horizontal` and `3.4.1/warichu-two-balanced-sublines-vertical` balance two sublines inside the main brackets, and `warichu_builds_two_balanced_sublines` and `warichu_can_straddle_main_lines` check the result on one and two main lines."
+
+[[owned]]
+rule = "3.4.3"
+why = "A declared break splits the note into two balanced parts in `3.4.3/warichu-straddles-balanced-main-lines`, while `a_long_warichu_straddles_two_lines_only_when_a_break_is_declared` also checks that a note without a break stays on one line."
+
+[[owned]]
+rule = "3.7.2"
+why = "Furiwake reserves the width of the longest subline and a 200-unit gap between sublines in `3.7.2/furiwake-declared-sublines-horizontal` and `3.7.2/furiwake-declared-sublines-vertical`."
+
+[[owned]]
+rule = "3.7.4"
+why = "Case `3.7.4/inline-formula-full-em-symbol-and-outer-quarter-ems` checks full-em math symbols, `3.7.4/display-formula-equality-quarter-em-operator-solid` checks quarter-em spaces beside equality signs, and `3.7.4/display-formula-prefers-break-before-equality` checks the preferred break before an equality sign."
+
+[[non-observable]]
+rule = "3.9.3"
+why = "Section 3.9.3 of `spec/snapshot/index.html` describes a table representation that produces the same visible results as other implementations of the rules in Appendices B through E."
+
+[[owned]]
+rule = "F"
+why = "Cases `F.1/two-or-fewer-stay-with-base` and `F.2/following-overhang-precedes-expansion` keep short readings with their bases and use overhang before expansion, while `F.3/expansion-is-proportional-to-reading-length` and `F.4/four-ruby-run-expands-only-eligible-base` illustrate how longer readings divide the extra space."
+
+[[owned]]
+rule = "F.1"
+why = "In `F.1/two-or-fewer-stay-with-base`, the first ruby character stays with its base and the other two stay with the second base, while `F.2/following-overhang-precedes-expansion` checks the overhang allowed by the neighboring characters."
+
+[[owned]]
+rule = "F.2"
+why = "In `F.2/following-overhang-precedes-expansion`, the reading extends over the following character before any base gap expands, and `phonetic_jukugo_follows_runs_before_expanding_eligible_base_gaps` also checks the fallback to the preceding side."
+
+[[owned]]
+rule = "F.3"
+why = "After overhang, `F.3/expansion-is-proportional-to-reading-length` divides the expansion in proportion to readings of three and four characters, assigning the extra unit to the leading side."
+
+[[owned]]
+rule = "F.4"
+why = "In `F.4/four-ruby-run-expands-only-eligible-base`, the short run stays solid while the base with four ruby characters gains 250 units on each side."
+
+[[owned]]
+rule = "B.2#1"
+why = "In `B.2-note-1/opening-bracket-allows-ruby-overhang`, the reading overlaps the opening bracket by 250 units and the base gains 250 units beside the following ideograph."
+
+[[owned]]
+rule = "B.2#8"
+why = "The reading extends 250 units into an ideographic space in `B.2-note-8/ideographic-space-allows-ruby-overhang`, while `B.2-note-8/paragraph-indent-permits-ruby-overhang` and `B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang` distinguish both indent policies."
+
+[[owned]]
+rule = "B.2#9"
+why = "Justification in `B.2-note-9/ornamented-complex-run-aware-expansion` keeps bases in one script construct together and adds a quarter em at the boundary between distinct constructs."
+
+[[owned]]
+rule = "B.2#11"
+why = "The boundary inside a jukugo compound stays solid in `B.2-note-11/jukugo-ruby-complex-run-aware-expansion`, while the gap before the following compound expands by a quarter em."
+
+[[owned]]
+rule = "B.2#13"
+why = "In `B.2-note-13/warichu-word-spaces-collapse-at-subline-edges`, word spaces vanish at the edges of warichu sublines, matching the distinction between edge and interior spaces in `3.2.2/western-word-space-collapses-at-line-edges` and `3.2.2/western-word-space-restores-supplied-interior-width`."
+
+[[owned]]
+rule = "D.2#4"
+why = "A word space at a warichu subline edge has zero advance throughout reduction in `B.2-note-13/warichu-word-spaces-collapse-at-subline-edges`, as at a main line edge in `3.2.2/western-word-space-collapses-at-line-edges`."
+
+[[owned]]
+rule = "E.2#5"
+why = "Case `B.2-note-9/ornamented-complex-run-aware-expansion` keeps the second base at 1000 and moves the third to 2250, assigning the third-order expansion of a quarter em between distinct script constructs."
+
+[[owned]]
+rule = "E.2#6"
+why = "In `E.2-note-6/simple-ruby-complex-run-aware-expansion`, the entire 250-unit expansion falls between two group ruby constructs and leaves the bases inside the first group together."
+
+[[owned]]
+rule = "E.2#7"
+why = "In `B.2-note-11/jukugo-ruby-complex-run-aware-expansion`, the third stage assigns all 250 available units to the gap between two jukugo compounds and leaves the following gap unchanged."
