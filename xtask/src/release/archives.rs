@@ -108,22 +108,21 @@ mod tests {
     use std::io;
 
     #[test]
-    fn a_missing_checksum_or_archive_identifies_its_path() -> io::Result<()> {
-        let scratch = Scratch::empty("missing-candidate")?;
+    fn a_missing_checksum_or_archive_identifies_its_path() {
+        let scratch = Scratch::empty("missing-candidate").expect("make a release directory");
         let check = || super::check_files(scratch.path(), "0.2.4", "", &mut Vec::new());
         let manifest = "jlreq-0.2.4-crates.sha256";
         for name in [manifest, "jlreq-core-0.2.4.crate"] {
             let error = check().expect_err("missing input");
             assert_eq!(error.kind(), io::ErrorKind::NotFound);
             assert!(error.to_string().contains(name));
-            write::file(&scratch.path().join(name), b"")?;
+            write::file(&scratch.path().join(name), b"").expect("write a candidate file");
         }
-        Ok(())
     }
 
     #[test]
-    fn only_the_untagged_candidate_matches_its_archive_checksums() -> io::Result<()> {
-        let scratch = Scratch::empty("release-crates")?;
+    fn only_the_untagged_candidate_matches_its_archive_checksums() {
+        let scratch = Scratch::empty("release-crates").expect("make a release directory");
         let dist = scratch.path();
         let contents = b"abc";
         let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -132,7 +131,7 @@ mod tests {
         let mut rows = Vec::new();
         for name in ["jlreq", "jlreq-core", "jlreq-conformance"] {
             let archive = format!("{name}-{version}.crate");
-            write::file(&dist.join(&archive), contents)?;
+            write::file(&dist.join(&archive), contents).expect("write a candidate file");
             rows.push(format!("{digest}  {archive}\n"));
         }
         let check = |text: &str, tags: &str| -> io::Result<bool> {
@@ -142,22 +141,19 @@ mod tests {
             Ok(findings.is_empty())
         };
         let valid = rows.concat();
-        assert!(check(&valid, "")?);
-        assert!(check(&valid.replace("  ", " *"), "")?);
-        assert!(!check(&valid, "v0.2.4\n")?);
-        let first = rows
-            .first()
-            .ok_or_else(|| io::Error::other("missing sample"))?;
+        assert!(check(&valid, "").expect("read the candidate"));
+        assert!(check(&valid.replace("  ", " *"), "").expect("read the candidate"));
+        assert!(!check(&valid, "v0.2.4\n").expect("read the candidate"));
+        let first = rows.first().expect("one sample per package");
         for mismatch in [
             valid.replace(first, ""),
             valid.replace(version, "0.2.5"),
             format!("{valid}{first}"),
             valid.replace(digest, &"0".repeat(64)),
         ] {
-            assert!(!check(&mismatch, "")?);
+            assert!(!check(&mismatch, "").expect("read the candidate"));
         }
-        write::file(&dist.join("jlreq-0.2.4.crate"), b"changed")?;
-        assert!(!check(&valid, "")?);
-        Ok(())
+        write::file(&dist.join("jlreq-0.2.4.crate"), b"changed").expect("write a candidate file");
+        assert!(!check(&valid, "").expect("read the candidate"));
     }
 }
