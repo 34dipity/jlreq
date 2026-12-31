@@ -3,9 +3,13 @@
 
 //! Run disjoint sets of reader tests under the same coverage instrumentation.
 
-use std::{ffi::OsStr, io};
+use std::{
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+};
 
-use crate::{Gate, process, shared};
+use crate::{Gate, process, shared, write};
 
 pub(crate) const GATE: Gate = Gate {
     name: "reader-coverage",
@@ -23,11 +27,30 @@ const MODULES: [&str; 3] = [
 fn usage() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        "expected reader-coverage run PART TOTAL",
+        "expected reader-coverage run PART TOTAL or reader-coverage merge TOTAL",
     )
 }
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    if let [action, count] = arguments
+        && action == "merge"
+    {
+        let total = count.parse::<usize>().map_err(|_| usage())?;
+        if total == 0 {
+            return Err(usage());
+        }
+        let target = process::environment("CARGO_TARGET_DIR")
+            .map_or_else(|| PathBuf::from("target"), PathBuf::from);
+        let destination = process::environment("CARGO_LLVM_COV_TARGET_DIR")
+            .map_or_else(|| target.join("llvm-cov-target"), PathBuf::from);
+        combine(
+            &inventory(&listing()?)?,
+            total,
+            &target.join("reader-parts"),
+            &destination,
+        )?;
+        return Ok(Vec::new());
+    }
     let [mode, part, total] = arguments else {
         return Err(usage());
     };
@@ -36,21 +59,12 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     if mode != "run" || !(1..=total).contains(&part) {
         return Err(usage());
     }
-    let mut filters = vec!["--list"];
-    filters.extend(MODULES);
-    let tests = run_tests(&filters, &[])?;
+    let tests = listing()?;
     let names = inventory(&tests)?;
-    let selected = names
-        .into_iter()
-        .skip(part.saturating_sub(1))
-        .step_by(total)
-        .collect::<Vec<_>>();
-    if selected.is_empty() {
-        return Err(io::Error::other("empty reader partition"));
-    }
+    let selected = selection(&names, part, total)?;
     let mut command = vec!["--test-threads=1", "--nocapture", "--exact"];
     command.extend(&selected);
-    let profile = format!("readers-{part}-of-{total}.profraw");
+    let profile = profile(part, total, &selected);
     let variable = ("LLVM_PROFILE_FILE_NAME", OsStr::new(&profile));
     let output = run_tests(&command, &[variable])?;
     print!("{output}");
@@ -59,6 +73,53 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         return Err(io::Error::other("incomplete reader test run"));
     }
     Ok(Vec::new())
+}
+
+fn listing() -> io::Result<String> {
+    let mut filters = vec!["--list"];
+    filters.extend(MODULES);
+    run_tests(&filters, &[])
+}
+
+fn selection<'a>(names: &[&'a str], part: usize, total: usize) -> io::Result<Vec<&'a str>> {
+    if !(1..=total).contains(&part) || total > names.len() {
+        return Err(usage());
+    }
+    Ok(names
+        .iter()
+        .copied()
+        .skip(part.saturating_sub(1))
+        .step_by(total)
+        .collect())
+}
+
+fn profile(part: usize, total: usize, selected: &[&str]) -> String {
+    let digest = crate::generate::sha256(selected.join("\n").as_bytes());
+    format!("readers-{part}-of-{total}-{digest}.profraw")
+}
+
+fn combine(names: &[&str], total: usize, incoming: &Path, destination: &Path) -> io::Result<()> {
+    let received = fs::read_dir(incoming)?.try_fold(0usize, |count, entry| {
+        entry.map(|_| count.saturating_add(1))
+    })?;
+    if total == 0 || received != total {
+        return Err(io::Error::other("wrong number of reader profiles"));
+    }
+    let mut files = Vec::new();
+    for part in 1..=total {
+        let file = profile(part, total, &selection(names, part, total)?);
+        let metadata = fs::symlink_metadata(incoming.join(&file))?;
+        if !metadata.is_file() || metadata.len() == 0 {
+            return Err(io::Error::other(format!("invalid reader profile {file}")));
+        }
+        files.push(file);
+    }
+    for file in files {
+        let mut source = fs::File::open(incoming.join(&file))?;
+        io::copy(&mut source, &mut write::new_file(&destination.join(file))?)?;
+    }
+    println!("Combined {total} reader profiles for {} tests", names.len());
+    Ok(())
 }
 
 fn inventory(list: &str) -> io::Result<Vec<&str>> {

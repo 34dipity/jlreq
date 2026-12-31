@@ -21,3 +21,14 @@ fn the_reader_gate_refuses_an_invalid_partition_before_building() {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
+
+#[test]
+fn the_reader_gate_describes_how_to_combine_the_profiles() {
+    let gate = xtask::gate("reader-coverage").expect("reader coverage");
+    for total in ["0", "nothing"] {
+        let error = (gate.run)(&["merge".to_owned(), total.to_owned()])
+            .expect_err("invalid number of profiles");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("reader-coverage merge TOTAL"));
+    }
+}
