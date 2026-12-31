@@ -17,95 +17,9 @@ Use Rust 1.88 or later and enable `system-fonts` for optional font discovery.
 Use `PageFormat` for page composition or `TextLayout::flow` to divide continuous text into regions.
 Editors can query caret positions and selection rectangles.
 
-### Changed
-
-Pull requests and merge groups run `just ci` on Linux with the Haskell conformance gate.
-`just local-check` and manual release verification also require OCaml, Racket, the full census, formal proofs, and mutation testing.
-`just census-haskell <kind>` now checks answers by request ID and reports missing, duplicate, unexpected, or differing responses.
-
-- The unpublished facade API groups related parameters in `FontFaceOptions`, `LayoutContext`, and `RubyOptions`.
-  Font registration, traced layout, and explicit ruby construction use these types; untraced layout and the ruby convenience methods retain their call shapes.
-  Examples and documentation use the same signatures.
-
-- `jlreq_core::Diagnostic::jlreq` returns `Option<&'static str>`, and the two diagnostics of the block axis, `layout.region-overfull` and `layout.regions-exhausted`, answer `None` where they answered `"3.5"`.
-  [ADR 0034](docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) records that cutting lines into regions answers no sentence of JLReq, and §3.5, "Paragraph Adjustment Rules", states nothing about a region either; the facade already reported both with no address, and now forwards the core's answer instead of replacing it.
-  A diagnostic with no address renders without the ` (JLReq …)` suffix.
-  Every diagnostic a composition reports still cites a rule, so nothing the conformance protocol carries can be `null`.
-
-- The line-break cost is measured in the paragraph's em, and a line past the measure outranks every other cost at every magnitude.
-  [line-break-cost](docs/decisions/line-break-cost.md) states the function exactly enough to implement from, and it now states it this way:
-  a line costs a pair, how far it runs past the measure in the paragraph's own unit and everything else, and two arrangements compare by the first before the second;
-  a shortfall is counted in parts, 720 to the paragraph's em, rounded half up and capped at a thousand ems, and squared, a non-last line's square weighing 100, or 200 under `even-texture`, and the last line's 1;
-  the discretionary, warichu, formula and widow charges keep the exchange rates they had at a thousand units to the em, as 5,184,000, 51,840,000 per cluster, 5,184,000,000 or 10,368,000,000, and 51,840,000,000 per cluster;
-  every sum and product stops at 2^62 − 1, so every term fits the 63-bit integers every reference engine has, and reaching a break candidate is a flag rather than a cost.
-  Before, every constant was a number of the caller's units, so the same paragraph broke one way at a thousand units to the em and another at sixty-four thousand, or at the facade's 26.6 units of another font size;
-  a non-last line short by 3,163 units cost more than a line one unit past the measure, so a paragraph could be set overfull to avoid a loose line, and a widow minimum could be bought by running the last line past the measure, which [one-geometry-and-the-widow](docs/decisions/one-geometry-and-the-widow.md) says §3.5.4 cannot ask for;
-  and an overrun was capped at a million units, so clusters each wider than the measure were piled onto one line whose reported width was a third of what it held.
-  The argument is §2.4.2, which designs the line length in the character size, and §3.8.1, which makes every line's fitting the line length a necessity and a loose line only a matter of texture; [adjustment-preference](docs/decisions/adjustment-preference.md), [widow-threshold](docs/decisions/widow-threshold.md) and [stacked-structure-geometry](docs/decisions/stacked-structure-geometry.md) are restated against the new cost, and the first no longer argues from a ranking of cost components the code stopped having.
-  The record defines the answer as the search's own comparison at each break candidate, read back from the end of the text: the admissible arrangement of least cost, ties going to the earliest last-line start, is what that comes to wherever no sum reaches the ceiling, and where one does the search keeps the cheaper way to each candidate, which a comparison of whole arrangements would no longer see.
-  Every engine already searched that way, so this moved no answer.
-
-  Six conformance cases pin it, 119 becoming 125: `3.8.1/line-break-cost/a-loose-line-is-taken-over-an-overrun`, `3.8.1/line-break-cost/no-looseness-buys-an-overrun`, `3.8.1/line-break-cost/an-overrun-counts-in-full`, the pair `3.8.1/line-break-cost/unit-independence/a-thousand-units-to-the-em` and `3.8.1/line-break-cost/unit-independence/sixty-four-thousand-units-to-the-em`, and `3.5.4/widow-is-never-bought-with-an-overrun`.
-  Each is in milestone M1, or for the last M9, of both reference engines.
-  Both reference engines compute this cost, each corrected from the decision record alone, and answer all six.
-  The Racket engine now also counts a last line's clusters toward a widow minimum, where it had counted a tate-chu-yoko run or a furiwake as one character.
-  No existing case's expected answer moved: the sample engine answers all 119 of them as it did.
-
-  The trace says the same thing in the new terms, and that moved every behavior-lock item that records a search.
-  `jlreq_core::trace::SearchCost` is the pair; `Fact::SearchCandidate` gains `shortfall`, its badness and charges are `u64`, and its `edge_cost` and `total_cost`, `Fact::SearchBoundStop::best_cost` and `Fact::LineChosen::edge_cost` are `SearchCost`, rendered `(overrun,rest)`; `search.chosen` reports the cost the search charged the line rather than a difference of two running totals.
-  The pruning bound now compares overruns, so the search weighs fewer pairs: `workload.txt`'s `prose.mixed-direction` weighs 813 rather than 820 and `spans.one-per-character` 1,496 rather than 1,533.
-  Behavior lock, conformance half: every one of the 119 existing items moved, and every one of them only in its trace, the search's lines rendering the new cost; blessed again with the traces taken out, none moved, so no response, layout, diagnostic or refusal changed; the six new cases are six new items.
-  Facade half: `example/core/minimal`, `example/core/vertical`, `example/facade/explain`, the seventeen `trace/core/*` items but `classification`, `trace/facade/breaks`, `constructs`, `horizontal-plain`, `ruby`, `shared-space`, `tight-measure` and `vertical-plain`, and the five `workload/*` items moved, each only in its trace for the same reason, and the same check without traces moved none; the sixteen core and seven facade trace goldens moved with them.
-
-  [tolerance-exhaustion](docs/decisions/tolerance-exhaustion.md) is marked superseded by the line-break cost record, because the threshold it answered for belonged to an earlier composer and the search has none.
-
-  The formula charge is decided by the cluster that begins at the break, and a cluster of more than one scalar value is neither a math symbol nor a math operator, whatever its first scalar is.
-  The test is the one that sets a formula's cluster one em wide and spaces it as a math symbol: a single scalar value Appendix A lists in cl-17 or cl-18, looked up with the Wide and Narrow fold and nothing else.
-  The sample and OCaml engines had read the first scalar at the break and the Racket engine the whole cluster, so the independent formula `a+`, then `=` with U+0338 over it as one cluster, then `cd+ef`, on a measure of 4,500, was broken after `a+` by two engines and before the second `+` by the third.
-  All three now break before the second `+`, which is the order §3.7.4's Note gives: that break is before a math operator, and the other is before a cluster the formula sets as Western text, at the advance the caller gave it and with no quarter em beside it.
-  `3.7.4/display-formula-break-before-a-two-scalar-cluster` pins it, in milestone M8 of both reference engines, 125 becoming 126.
-  No existing case's expected answer moved, and the behavior lock gained that one item and moved none in either half.
-
-- Every reduction `replay::shrink` makes is tested on its own.
-  The shrinker was covered the way a caller meets it — a reported bundle in, a small one out — which is the right test for the whole and a poor one for the parts: a reduction family that stopped contributing still leaves a result smaller than what went in, and the arithmetic that moves a span, a paragraph style or a break past a deleted run of text had no case sitting at either edge of the cut.
-  It matters more here than it would elsewhere, because a shrunk bundle is what a maintainer reads *instead of* the report: arithmetic that moves a range to the wrong place does not produce a wrong answer, it produces a convincing one — a repro that still satisfies the predicate while pointing at text the reporter never named.
-  `crates/jlreq/tests/shrink.rs` states each case: a range ending where the cut begins stays put, one beginning where it ends moves back by the cut's width, one the cut runs through is dropped rather than clipped, an offset at either edge of the cut is kept where one strictly inside is not, each kind of break is restored as the kind it was, and paragraph-style deletion and span simplification each get the thing only they can do.
-  The duplicate boundary test inside `text_deletions` went with them: `delete` has to ask whether a cut falls between characters in order to take the text apart at all, so asking beforehand was two places that had to agree about one thing, and the second was unreachable.
-- A shrink under test states its budget rather than taking the default ten thousand.
-  The bundle in `a_reported_layout_reduces_to_the_line_that_reported_it` reaches its fixed point in a hundred and fourteen predicate calls, so the default let a reduction that no longer converges spend ninety times the work before anything said so — long enough that a test runner called the binary hung, which names nothing.
-  `shrink_within` with a stated bound turns the same failure into the assertion that was always there, `is_exhausted`, arriving by name and in a moment.
-
-- An unannotated `？` or `！` is read as ending its sentence unless the sentence's own text still stands between it and UAX #29's next sentence boundary.
-  The previous default called a mark sentence-*medial* unless it ended the span, which inverted §3.1.6: the section's main body is the sentence-final rule and the medial case is a Note that opens "there are some cases where", so ordinary prose — `本当ですか？そうです。` — got no space where JLReq states one em and the only route to a correct line was annotating every sentence.
-  The oracle is `icu_segmenter::SentenceSegmenter`, which this facade already answers sentence selection with, so nothing was added to depend on.
-  `TextRole::SentenceTerminator`,
-  `TextRole::SentenceMedial` and `TextRole::Plain` remain the three ways to say something else, and `docs/decisions/sentence-terminator-inference.md` publishes what the inference is and what it deliberately gets wrong.
-  This resolves the last of ADR 0027's four deliberate exclusions.
-- `xtask repository` holds every fuzz harness to being one harness everywhere it is named:
-  the file, the `[[bin]]` that builds it, its seed directory, the three `Justfile` recipes that run it, and the sentence in `CONTRIBUTING.md` that counts them.
-  That sentence had been wrong.
-  Its error-code check also stopped being fooled by an escaped quote, which had been inverting the parity of every string literal after one — a code in such a file was invisible to the check while the check went on reporting that the reference and the product named the same set.
-- `xtask repository`'s census-figure check reads three phrasings it used to walk straight past — "the N-request census", "the N-case censuses", "all N census requests" — and reads a figure whose unit is on the next line after a wrap.
-  Nine documents had kept a superseded total through a census that grew, each of them in one of those shapes.
-
-- The dependency-free pre-shaped composition library is now `jlreq-core` (MSRV 1.85,
-  `no_std + alloc`); the same low-level surface is also accessible as `jlreq::core`.
-- Public-library responsibilities are separated from the conformance process contract.
-  The façade requires at least Fontique 0.11.1 when you enable `system-fonts`.
-  The lower bounds for HarfRust and ICU4X Segmenter are 0.16.2 and 2.3.0, respectively.
-  The lower bounds for `sha2` and `unicode-bidi` are 0.11.3 and 0.3.18, respectively.
-  The core uses none of them.
-  Updating ICU4X Segmenter from 2.3.0 to 2.4.0 can change line breaks in Thai, Lao, and Khmer text.
-- Variation settings now use deterministic 26.6 equality/hashing and merge global,
-  system-selected, and span values by tag with the last layer winning.
-  Paragraphs advance by actual line/annotation cells plus one line gap, including large styled spans.
-- Mutation-ledger validation now runs through the cross-platform Rust `xtask`; pull-request mutation smoke is split into four deterministic shards.
-  Benchmarks now cover variable font state, multi-paragraph annotations, and bidi editing queries.
-- `spec/derived/terms.tsv` derives Appendix G — the specification's own glossary, 182 terms with the English name, the Japanese, the romanization and the kana — and the new `vocabulary` gate holds every Japanese term this repository writes to it.
-  A coinage is declared in `docs/vocabulary.toml` with the specification address it stands for; a token one edit from a romanization, or a kanji skeleton the specification never writes bare, is a violation until somebody writes down which it is.
-  `just repository` additionally holds every documented census figure to the figure the census produced, and holds each reference engine's milestone files to the claim they make about themselves — that they partition the published suite — so a case named by no milestone, which is a case neither reference engine is run against, is a violation rather than a silence.
-- Release packaging produces and offline-verifies three crate archives.
-  Future publication order is `jlreq-core`, registry visibility, then `jlreq` and `jlreq-conformance`.
+`jlreq-core` accepts shaped clusters, integer advances, and break opportunities.
+It applies Japanese line breaking and spacing rules without external dependencies.
+The library supports `no_std` with `alloc` on Rust 1.85 or later.
 
 ### Fixed
 
