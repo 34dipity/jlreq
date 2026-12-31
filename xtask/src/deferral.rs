@@ -328,7 +328,12 @@ fn close(draft: Option<Draft>, entries: &mut Vec<Entry>, problems: &mut Vec<Stri
     let missing: Vec<&str> = CLASSIFICATION_KEYS
         .iter()
         .copied()
-        .filter(|key| draft.values.get(*key).is_none_or(String::is_empty))
+        .filter(|key| {
+            draft
+                .values
+                .get(*key)
+                .is_none_or(|value| value.trim().is_empty())
+        })
         .collect();
     if !missing.is_empty() {
         problems.push(format!(
@@ -338,23 +343,21 @@ fn close(draft: Option<Draft>, entries: &mut Vec<Entry>, problems: &mut Vec<Stri
         return;
     }
     if matches!(draft.table, EDITORIAL | NON_OBSERVABLE)
-        && !draft
-            .values
-            .get("why")
-            .is_some_and(|why| why.contains(PRIMARY_SPEC))
+        && !draft.values.get("why").is_some_and(|why| {
+            why.split_whitespace().any(|word| {
+                word.trim_start_matches(['(', '`'])
+                    .trim_end_matches([',', '.', ':', ')', '`'])
+                    == PRIMARY_SPEC
+            })
+        })
     {
         problems.push(format!(
-            concat!(
-                "{}:{}: this `[[{}]]` table must cite `{}` in ",
-                "`why`; a final classification is evidence-bearing only when it points to ",
-                "the vendored primary text a reviewer can inspect"
-            ),
-            LEDGER, line, draft.table, PRIMARY_SPEC
+            "{LEDGER}:{line}: `[[{}]]` must cite `{PRIMARY_SPEC}` in `why`",
+            draft.table
         ));
         return;
     }
-    let read = |key: &str| draft.values.get(key).cloned().unwrap_or_default();
-    let rule = read("rule");
+    let rule = draft.values.get("rule").cloned().unwrap_or_default();
     if let Some(twin) = entries.iter().find(|entry| entry.rule == rule) {
         problems.push(format!(
             "{LEDGER}:{line}: rule `{rule}` is already named on line {first}, under \
@@ -461,6 +464,28 @@ why = "The Note in spec/snapshot/index.html leaves the result implementation-def
                 .any(|message| message.contains("classifies") && message.contains("case")),
             "an observable case and a non-observable classification contradict: {stale:#?}"
         );
+    }
+
+    #[test]
+    fn the_reason_must_be_nonblank_and_cite_the_exact_specification_path() {
+        let entry = |table, why| format!("[[{table}]]\nrule = \"3.1.9\"\nwhy = \"{why}\"\n");
+        for blank in ["", "    ", "\u{3000}"] {
+            let source = entry("owned", blank);
+            assert!(parse(&source).0.is_empty());
+        }
+        for table in ["editorial", "non-observable"] {
+            for wrong in [
+                "old/spec/snapshot/index.html",
+                "spec/snapshot/index.html.bak",
+            ] {
+                let source = entry(table, wrong);
+                assert!(parse(&source).0.is_empty());
+            }
+            let source = entry(table, "See `spec/snapshot/index.html`, §3.1.9.");
+            let (entries, problems) = parse(&source);
+            assert!(problems.is_empty(), "{problems:#?}");
+            assert_eq!(entries.len(), 1);
+        }
     }
 
     #[test]
