@@ -213,7 +213,12 @@ fn census_path(root: &Path, kind: &str, suffix: &str) -> io::Result<String> {
     root.join(format!("{kind}.{suffix}"))
         .into_os_string()
         .into_string()
-        .map_err(|path| invalid(format!("the census path {path:?} is not UTF-8")))
+        .map_err(|path| {
+            invalid(format!(
+                "{}: invalid UTF-8 in census path",
+                Path::new(&path).display()
+            ))
+        })
 }
 
 fn measure(
@@ -753,6 +758,9 @@ mod tests {
         let error = super::census_path(root, "ruby", "requests.ndjson").expect_err("not UTF-8");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         let path = root.join("ruby.requests.ndjson");
-        assert!(error.to_string().contains(&format!("{path:?}")));
+        assert_eq!(
+            error.to_string(),
+            format!("{}: invalid UTF-8 in census path", path.display())
+        );
     }
 }
