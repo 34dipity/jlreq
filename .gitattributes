@@ -31,3 +31,4 @@ spec/derived/** linguist-generated
 crates/*/src/generated/** linguist-generated
 data/manifest.toml linguist-generated
 docs/generated/** linguist-generated
+docs/adr/README.md linguist-generated
