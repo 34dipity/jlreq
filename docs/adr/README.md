@@ -216,8 +216,8 @@
 
 ## Superseded
 
-[Separate shared units from specification references](0015-the-crate-graph-and-the-inline-line-seam.md) · 2026-08-05.
+[Separate shared units from specification references](0015-the-crate-graph-and-the-inline-line-seam.md) · 2026-08-05 · [Successor](0022-unified-public-crate-and-process-conformance.md).
 
-[Keep rule addresses out of shared geometry](0020-the-seam-carries-no-rule-address.md) · 2026-08-06.
+[Keep rule addresses out of shared geometry](0020-the-seam-carries-no-rule-address.md) · 2026-08-06 · [Successor](0022-unified-public-crate-and-process-conformance.md).
 
-[Unify the public library and isolate process conformance](0022-unified-public-crate-and-process-conformance.md) · 2026-08-14.
+[Unify the public library and isolate process conformance](0022-unified-public-crate-and-process-conformance.md) · 2026-08-14 · [Successor](0025-three-product-layers.md).
