@@ -1270,10 +1270,28 @@ mod tests {
     }
 
     fn runner_findings(files: &[(&str, &str)]) -> Vec<String> {
-        let scratch = Scratch::new("purity-runner", files).expect("a scratch crate");
+        let scratch = Scratch::exclusive("purity-runner", || Ok(())).expect("a scratch crate");
+        for (name, contents) in files {
+            crate::write::file(&scratch.path().join(name), contents.as_bytes())
+                .expect("runner source");
+        }
         let mut violations = Vec::new();
         super::check_runner(scratch.path(), &mut violations).expect("the fixture reads");
         violations
+    }
+
+    #[test]
+    fn a_runner_check_preserves_another_live_fixture() {
+        let active = Scratch::new("purity-runner", &[("runner.rs", "mod active;")])
+            .expect("live runner fixture");
+        let path = active.path().join("runner.rs");
+        let findings = runner_findings(&[]);
+        assert!(findings.iter().any(|line| line.contains("runner.rs")));
+        assert!(path.try_exists().expect("inspect live runner"));
+        assert_eq!(
+            std::fs::read_to_string(path).expect("read live runner"),
+            "mod active;"
+        );
     }
 
     #[test]

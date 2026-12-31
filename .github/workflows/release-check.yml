@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   gates:
-    name: ${{ matrix.recipes }}
+    name: ${{ matrix.recipes }}${{ contains(format(' {0} ', matrix.recipes), ' coverage ') && format(' {0}/12', matrix.reader) || '' }}
     if: inputs.recipes != 'kani'
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -41,6 +41,21 @@ jobs:
           "ocaml-gate racket-gate census-all conform-documents",
           "conform-exhaustive"
           ]') }}
+        reader: [1]
+        include: >-
+          ${{ fromJSON((inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' coverage ')) && '[
+          {"recipes":"coverage","reader":2},
+          {"recipes":"coverage","reader":3},
+          {"recipes":"coverage","reader":4},
+          {"recipes":"coverage","reader":5},
+          {"recipes":"coverage","reader":6},
+          {"recipes":"coverage","reader":7},
+          {"recipes":"coverage","reader":8},
+          {"recipes":"coverage","reader":9},
+          {"recipes":"coverage","reader":10},
+          {"recipes":"coverage","reader":11},
+          {"recipes":"coverage","reader":12}
+          ]' || '[]') }}
     env:
       RACKET_VERSION: "9.3"
     steps:
@@ -51,7 +66,7 @@ jobs:
         run: |-
           rustup toolchain install 1.100.1 --profile minimal --component clippy,llvm-tools-preview,rustfmt
           rustup toolchain install nightly-2026-10-01 --profile minimal --component miri
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: >-
             just@1.50.0,nextest@0.9.140,cargo-hack@0.6.45,cargo-deny@0.20.2,
@@ -129,11 +144,26 @@ jobs:
           RECIPES: ${{ matrix.recipes }}
         run: |-
           for recipe in $RECIPES; do
-            if [ "$recipe" != kani ]; then
+            if [ "$recipe" != kani ] && [ "$recipe" != coverage ]; then
               opam exec -- just "$recipe"
             fi
           done
           git diff --exit-code
+      - name: Measure one part of the reader tests
+        if: contains(format(' {0} ', matrix.recipes), ' coverage ')
+        env:
+          CARGO_INCREMENTAL: "0"
+          PART: ${{ matrix.reader }}
+        run: |-
+          opam exec -- just _coverage-readers "$PART" 12
+          git diff --exit-code
+      - if: contains(format(' {0} ', matrix.recipes), ' coverage ')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reader-profile-${{ matrix.reader }}
+          path: target/llvm-cov-target/readers-*.profraw
+          if-no-files-found: error
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -141,6 +171,33 @@ jobs:
           path: fuzz/artifacts/
           if-no-files-found: ignore
           retention-days: 30
+
+  coverage:
+    name: Combined coverage
+    needs:
+      - gates
+    if: inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' coverage ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy,llvm-tools-preview,rustfmt
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: just@1.50.0,nextest@0.9.140,cargo-llvm-cov@0.9.0
+      - run: mkdir -p target && mkdir target/reader-parts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: reader-profile-*
+          merge-multiple: true
+          path: target/reader-parts
+      - run: |-
+          just _coverage-combined 12
+          git diff --exit-code
 
   kani:
     name: kani ${{ matrix.part }}/${{ strategy.job-total }}
@@ -156,10 +213,10 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: just@1.50.0
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: kani-verifier@0.68.0
           fallback: cargo-install
@@ -198,7 +255,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: just@1.50.0,nextest@0.9.140
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -208,6 +265,7 @@ jobs:
     name: release candidate
     needs:
       - gates
+      - coverage
       - kani
       - mutants
       - platform-tests
@@ -219,7 +277,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: just@1.50.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -243,7 +301,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: just@1.50.0,cargo-cyclonedx@0.5.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -341,7 +399,7 @@ jobs:
       - name: Install Rust for the target
         shell: bash
         run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-cyclonedx@0.5.9
       - name: install Linux cross linker

@@ -71,8 +71,8 @@ const CALL_MUTANTS: &str = "uses: ./.github/workflows/mutants.yml";
 
 /// The script that runs the recipes of one matrix row and refuses a changed tree.
 ///
-/// It leaves `kani` to the jobs that install the verifier.
-const RUN_GATES: &str = "for recipe in $RECIPES; do\nif [ \"$recipe\" != kani ]; then\nopam exec -- just \"$recipe\"\nfi\ndone\ngit diff --exit-code";
+/// Kani and reader coverage have separate steps.
+const RUN_GATES: &str = "for recipe in $RECIPES; do\nif [ \"$recipe\" != kani ] && [ \"$recipe\" != coverage ]; then\nopam exec -- just \"$recipe\"\nfi\ndone\ngit diff --exit-code";
 
 /// The script that proves one part of the Kani harnesses, with less memory than the runner has.
 const PROVE_PART: &str = "ulimit -v 14680064\njust kani \"$PART/$PARTS\"\ngit diff --exit-code";
@@ -298,11 +298,9 @@ fn runs_only_recipes(script: &str) -> bool {
 const READER_MODULES: [&str; 3] = ["lean", "haskell_proof", "reference_tab_proof"];
 
 #[test]
-fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Result<(), TestError> {
-    let recipes = recipes(&read("Justfile")?);
-    let coverage = recipes
-        .get("coverage")
-        .ok_or_else(|| "missing coverage".to_owned())?;
+fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() {
+    let recipes = recipes(&read("Justfile").expect("read the Justfile"));
+    let coverage = recipes.get("coverage").expect("missing coverage");
     let filters = READER_MODULES
         .map(|name| format!("{name}::tests::"))
         .join(" ");
@@ -314,15 +312,57 @@ fn coverage_measures_the_reader_proofs_together_with_the_regular_tests() -> Resu
         ),
         "cargo llvm-cov report -p xtask --ignore-filename-regex '(/tests/)' --fail-under-lines 82 --fail-under-regions 83 --summary-only",
     ];
-    ensure!(
-        coverage
-            .body
-            .windows(steps.len())
-            .next_back()
-            .is_some_and(|run| run == steps),
-        "measure the regular tests and all native reader proofs in one fresh xtask profile"
+    assert_eq!(
+        coverage.dependencies,
+        ["_nextest-leak-fixture", "_coverage-base"]
     );
-    Ok(())
+    let base = recipes
+        .get("_coverage-base")
+        .expect("missing shared coverage setup");
+    let combined = recipes
+        .get("_coverage-combined")
+        .expect("missing combined coverage");
+    let readers = recipes
+        .get("_coverage-readers")
+        .expect("missing reader selection");
+    let report = recipes
+        .get("_coverage-report")
+        .expect("missing coverage report");
+    let [clean, regular, local, thresholds] = steps;
+    assert!(
+        base.body
+            .windows(2)
+            .next_back()
+            .is_some_and(|pair| pair == [clean, regular]),
+        "begin with a fresh xtask profile from the regular tests"
+    );
+    assert_eq!(combined.dependencies, coverage.dependencies);
+    assert_eq!(
+        coverage.body,
+        [local, "just _coverage-report"],
+        "measure all local readers"
+    );
+    assert_eq!(
+        combined.body,
+        [
+            "cargo run --quiet --locked -p xtask -- reader-coverage merge {{ quote(total) }}",
+            "just _coverage-report"
+        ],
+        "validate all profiles before reporting"
+    );
+    assert_eq!(
+        readers.body,
+        [
+            clean,
+            "cargo run --quiet --locked -p xtask -- reader-coverage run {{ quote(part) }} {{ quote(total) }}"
+        ],
+        "measure one nonempty part"
+    );
+    assert_eq!(
+        report.body,
+        [thresholds],
+        "use both xtask coverage thresholds"
+    );
 }
 
 #[test]
@@ -392,6 +432,104 @@ fn the_release_workflow_runs_every_local_gate() {
     let release = recipes.get("release-check").expect("release-check exists");
     let steps = ["_clean-tree", "local-check", "release-candidate"];
     assert_eq!(release.runs(), steps);
+}
+
+#[test]
+fn the_reader_matrix_adds_the_remaining_parts_only_for_coverage() {
+    let source = read(RELEASE_CHECK).expect("release workflow");
+    let source = source.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert_eq!(
+        source.matches("reader: [1]").count(),
+        1,
+        "one reader matrix"
+    );
+    let (matrix, rest) = source
+        .split_once("reader: [1]\n")
+        .expect("start at the first reader part");
+    assert!(matrix.contains("\"coverage\","));
+    let (condition, rows) = rest.split_once("&& '[\n").expect("extra reader jobs");
+    let expected = "include: >-\n${{ fromJSON((inputs.recipes == '' || contains(format(' {0} ', inputs.recipes), ' coverage '))";
+    assert_eq!(condition.trim(), expected);
+    let (parts, _) = rows
+        .split_once("]' || '[]') }}")
+        .expect("no readers for unrelated input");
+    let names = (2..=12)
+        .map(|part| format!(r#"{{"recipes":"coverage","reader":{part}}}"#))
+        .collect::<Vec<_>>();
+    assert_eq!(parts.trim(), names.join(",\n"));
+}
+
+#[test]
+fn the_hosted_report_requires_every_reader_profile() {
+    let source = read(RELEASE_CHECK).expect("read the release workflow");
+    let workflow = Workflow::parse(&source);
+    let job = |name: &str| {
+        workflow
+            .jobs()
+            .iter()
+            .find(|job| job.name() == name)
+            .expect("coverage job")
+    };
+    let reader = "contains(format(' {0} ', matrix.recipes), ' coverage ')";
+    let steps = job("gates").steps();
+    let run = steps
+        .iter()
+        .find(|step| {
+            step.value("run").as_deref()
+                == Some("opam exec -- just _coverage-readers \"$PART\" 12\ngit diff --exit-code")
+        })
+        .expect("run each reader part");
+    assert_eq!(run.value("if").as_deref(), Some(reader));
+    assert_eq!(run.value("PART").as_deref(), Some("${{ matrix.reader }}"));
+    assert_eq!(run.value("continue-on-error"), None);
+    let upload = job("gates")
+        .using("actions/upload-artifact@")
+        .find(|step| step.value("if").as_deref() == Some(reader))
+        .expect("save the profile");
+    assert_eq!(
+        upload.value("name").as_deref(),
+        Some("reader-profile-${{ matrix.reader }}")
+    );
+    assert_eq!(
+        upload.value("path").as_deref(),
+        Some("target/llvm-cov-target/readers-*.profraw")
+    );
+    assert_eq!(upload.value("if-no-files-found").as_deref(), Some("error"));
+    let report = job("coverage");
+    let mut before_download = report.steps().iter().take_while(|step| {
+        step.value("uses")
+            .is_none_or(|action| !action.starts_with("actions/download-artifact@"))
+    });
+    assert!(
+        before_download.any(|step| step.value("run").as_deref()
+            == Some("mkdir -p target && mkdir target/reader-parts"))
+    );
+    let download = job("coverage")
+        .using("actions/download-artifact@")
+        .next()
+        .expect("collect profiles");
+    assert_eq!(
+        download.value("pattern").as_deref(),
+        Some("reader-profile-*")
+    );
+    assert_eq!(
+        download.value("path").as_deref(),
+        Some("target/reader-parts")
+    );
+    assert_eq!(download.value("merge-multiple").as_deref(), Some("true"));
+    let combined = job("coverage")
+        .steps()
+        .iter()
+        .find(|step| {
+            step.value("run").as_deref() == Some("just _coverage-combined 12\ngit diff --exit-code")
+        })
+        .expect("one combined report");
+    for step in [upload, download, combined] {
+        assert_eq!(step.value("continue-on-error"), None);
+    }
+    for step in [download, combined] {
+        assert_eq!(step.value("if"), None);
+    }
 }
 
 #[test]
