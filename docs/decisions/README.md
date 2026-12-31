@@ -1,8 +1,8 @@
-# Published readings
+# Policy summaries
 
-Use the records here to see how the library answers a question that JLReq leaves open.
-Each record links to the [detailed readings](../readings/README.md) for source passages, calculations, and competing interpretations.
-The [conformance suite](../design/conformance.md) needs a case that distinguishes each permitted answer.
+Each summary states the rule the library applies when JLReq leaves a choice open.
+Follow the link in each summary to its [detailed reading](../readings/README.md) for the source passages, calculations, and alternatives.
+Use the [conformance suite](../design/conformance.md) to compare the results.
 
 ## Identify the character
 

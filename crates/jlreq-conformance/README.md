@@ -12,7 +12,7 @@ Use `jlreq.conformance.paragraph/1` for one paragraph and `jlreq.conformance.doc
 Both protocols use the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
 The runner verifies that recorded page dimensions match the request before invoking the engine.
 
-Install with `cargo install jlreq-conformance`.
+Build the runner and sample engine from the repository root with `cargo build --locked --release -p jlreq-conformance --bins --target-dir target`.
 
 ```text
 jlreq-conformance [OPTIONS] list [SUITE.ndjson]
@@ -30,14 +30,14 @@ The built-in suite checks both paragraph and document layouts.
 Each record in `suite.ndjson` contains a request and its expected response.
 The package includes `protocol.schema.json`, `document.schema.json`, and `jlreq-sample-engine`.
 Run the resource suite to check how an engine handles limits.
-To run the examples from the package directory, install the tools and put the engine on your search path.
+Run the examples from `crates/jlreq-conformance/` in the source checkout.
 
 ```sh
-jlreq-conformance run --verbose jlreq-sample-engine
-jlreq-conformance run --verbose jlreq-sample-engine document-limits.ndjson
+../../target/release/jlreq-conformance run --verbose ../../target/release/jlreq-sample-engine
+../../target/release/jlreq-conformance run --verbose ../../target/release/jlreq-sample-engine document-limits.ndjson
 ```
 
-Replace `jlreq-sample-engine` with the path to your engine to check its responses.
+To check a different engine, supply its path in place of `../../target/release/jlreq-sample-engine`.
 To check each paragraph inside a document with one block, use the packaged filter with `jaq`.
 The Bash example checks the exit status of `jaq`.
 It compares the converted IDs with every paragraph ID in the original order before running the engine.
@@ -48,7 +48,7 @@ jaq -se --slurpfile suite suite.ndjson '
   [$suite[] | select(.protocol == "jlreq.conformance.paragraph/1") | "paragraph/" + .id] as $ids
   | length > 0 and map(.id) == $ids
 ' <<< "$documents" &&
-jlreq-conformance run --verbose jlreq-sample-engine - <<< "$documents"
+../../target/release/jlreq-conformance run --verbose ../../target/release/jlreq-sample-engine - <<< "$documents"
 ```
 
 The crate provides command-line tools only.

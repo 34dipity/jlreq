@@ -4,6 +4,8 @@
 
 //! Repository-wide checks that do not belong to a Cargo package.
 
+mod decisions;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
@@ -58,6 +60,9 @@ fn write_trace_support(root: &Path, arguments: &[String]) -> io::Result<Vec<Stri
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let root = shared::workspace_root()?;
+    if !arguments.is_empty() && arguments != ["--write-trace-support"] {
+        return decisions::run(&root, &tracked_files(&root)?, arguments);
+    }
     if !arguments.is_empty() {
         return write_trace_support(&root, arguments);
     }
@@ -1307,6 +1312,10 @@ struct Link {
 }
 
 fn local_links(source: &str) -> Vec<Link> {
+    matching_local_links(source, |_| true)
+}
+
+fn matching_local_links(source: &str, accepts: impl Fn(Option<(&str, &str)>) -> bool) -> Vec<Link> {
     let mut links = Vec::new();
     let mut fenced = false;
     for (number, line) in (1_usize..).zip(source.lines()) {
@@ -1320,13 +1329,13 @@ fn local_links(source: &str) -> Vec<Link> {
         }
 
         let mut rest = line;
-        while let Some((_, after_open)) = rest.split_once("](") {
+        while let Some((before, after_open)) = rest.split_once("](") {
             let Some((raw_target, after_close)) = after_open.split_once(')') else {
                 break;
             };
             rest = after_close;
             let target = markdown_target(raw_target);
-            if is_local_target(target) {
+            if is_local_target(target) && accepts(Some((before, after_close))) {
                 links.push(Link {
                     line: number,
                     target: target.to_owned(),
@@ -1337,7 +1346,7 @@ fn local_links(source: &str) -> Vec<Link> {
             && label.trim_start().starts_with('[')
         {
             let target = markdown_target(raw_target);
-            if is_local_target(target) {
+            if is_local_target(target) && accepts(None) {
                 links.push(Link {
                     line: number,
                     target: target.to_owned(),
@@ -1560,6 +1569,72 @@ mod tests {
             request_figures("125,373 requests, and the 125,373-request census"),
             vec![125_373]
         );
+    }
+
+    #[test]
+    fn checking_the_architecture_index_leaves_the_checkout_unchanged() {
+        let index = shared::workspace_root()
+            .expect("the workspace")
+            .join("docs/adr/README.md");
+        let before = fs::read_to_string(&index).expect("the checked-in index");
+        let problems =
+            super::run(&["--check-architecture-index".to_owned()]).expect("read the decisions");
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(
+            fs::read_to_string(index).expect("the unchanged index"),
+            before
+        );
+    }
+
+    #[test]
+    fn each_policy_summary_links_to_its_reading_and_both_indexes_cover_the_pair() -> io::Result<()>
+    {
+        let root = shared::workspace_root()?;
+        let paths = tracked_files(&root)?;
+        let names = |directory: &str| -> io::Result<BTreeSet<String>> {
+            let base = root.join(directory);
+            paths
+                .iter()
+                .filter(|path| {
+                    path.parent() == Some(base.as_path())
+                        && path.extension().is_some_and(|s| s == "md")
+                        && path.file_name().is_some_and(|n| n != "README.md")
+                })
+                .map(|path| shared::repository_path(path, &base))
+                .collect()
+        };
+        let summaries = names("docs/decisions")?;
+        if summaries.is_empty() || summaries != names("docs/readings")? {
+            return Err(io::Error::other(
+                "expected a matching reading for every summary",
+            ));
+        }
+        let targets = |document: &str| -> io::Result<BTreeSet<String>> {
+            Ok(local_links(&fs::read_to_string(root.join(document))?)
+                .into_iter()
+                .map(|link| link.target)
+                .collect())
+        };
+        let decisions = targets("docs/decisions/README.md")?;
+        let readings = targets("docs/readings/README.md")?;
+        let mut missing = Vec::new();
+        for name in summaries {
+            let path = format!("docs/decisions/{name}");
+            if !targets(&path)?.contains(&format!("../readings/{name}")) {
+                missing.push(format!("{path} does not link to its reading"));
+            }
+            if !decisions.contains(&name) {
+                missing.push(format!("missing summary for {name}"));
+            }
+            if !readings.contains(&name) {
+                missing.push(format!("missing reading for {name}"));
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(io::Error::other(missing.join("\n")))
+        }
     }
 
     #[test]

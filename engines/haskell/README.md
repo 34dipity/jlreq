@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 # Independent Haskell reference engine
 
 This engine implements the language-independent NDJSON protocol using a pure Haskell layout core and a strict UTF-8 process adapter.
-Its implementation is derived from `spec/`, the public protocol, and the published readings under `docs/decisions/`.
+It follows the [specification data](../../spec/), the [protocol](../../docs/design/conformance.md), and the [published readings](../../docs/readings/README.md).
 It does not import, execute, or translate another engine's algorithms.
 
 GHC 9.14.2 and Cabal 3.18.2.0 are the pinned toolchain.
@@ -28,6 +28,6 @@ All layout calculations use exact integers, with the public integer contract app
 Compiler checks, independent transcription checks, boundary tests, and the cumulative conformance gate provide executable evidence.
 They are not a proof of equivalence over all admitted inputs.
 [The source proof gate](proof/README.md) uses GHC and Lean to check the construct classifier, integer tab gap, and tate-chu-yoko margins.
-The full census, mutation campaign, and wider source-bound proof obligations remain separate verification work.
-The full census must also regenerate `docs/generated/conformance-summary.md` before the summary includes this engine.
-Local compiler and conformance results do not establish hosted CI or cross-platform success.
+The [census results](../../docs/generated/conformance-summary.md) include all six pairs of the four engines.
+Run `just census-haskell <kind>` to compare the Haskell and Rust engines on one group of requests.
+Run `just census-all` for all pairs and groups.

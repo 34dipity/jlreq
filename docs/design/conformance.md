@@ -708,10 +708,11 @@ The [milestones](../../crates/jlreq-conformance/milestones/) partition the built
 `just conform-documents` runs the resource suite on all four engines using a release build of the Rust runner and sample engine.
 The protocol tests also check transport failures, sequences of requests, and comparisons across inputs.
 
-To run the resource suite from the repository root, pass its path to the installed runner.
+Build both binaries and run the resource suite from the repository root.
 
 ```sh
-jlreq-conformance run --verbose jlreq-sample-engine crates/jlreq-conformance/document-limits.ndjson
+cargo build --locked --release -p jlreq-conformance --bins --target-dir target &&
+target/release/jlreq-conformance run --verbose target/release/jlreq-sample-engine crates/jlreq-conformance/document-limits.ndjson
 ```
 
 To check paragraph behavior inside a document, apply the [filter](../../crates/jlreq-conformance/single-paragraph-documents.jq) to the built-in suite.
@@ -729,7 +730,7 @@ jaq -se --slurpfile suite suite.ndjson '
   [$suite[] | select(.protocol == "jlreq.conformance.paragraph/1") | "paragraph/" + .id] as $ids
   | length > 0 and map(.id) == $ids
 ' <<< "$documents" &&
-jlreq-conformance run --verbose jlreq-sample-engine - <<< "$documents"
+../../target/release/jlreq-conformance run --verbose ../../target/release/jlreq-sample-engine - <<< "$documents"
 ```
 
 ## Independent reference engines

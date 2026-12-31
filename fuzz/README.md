@@ -32,7 +32,8 @@ Keep the inputs for every harness in [`seeds/`](seeds/), under the name of the h
 The recipes copy them to `target/fuzz-corpus/` before a run, so a run never changes the source tree.
 
 `just fuzz-replay <harness> <input>` prints an input as the harness decodes it and then runs it.
-For the [geometry regression](https://github.com/34dipity/jlreq/issues/45), run the following command from the repository root.
+The [geometry test](../crates/jlreq/tests/geometry.rs) reproduces the [layout from issue #45](https://github.com/34dipity/jlreq/issues/45).
+Replay the original input from the repository root.
 
 ```sh
 just fuzz-replay high_level_layout fuzz/seeds/high_level_layout/scheduled_geometry_capture

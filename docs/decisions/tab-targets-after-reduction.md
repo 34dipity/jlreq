@@ -8,41 +8,27 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Tab targets after reduction
+# Recalculate the tab advance after reduction
 
-## The silence
+## Context
 
-### Context
+A start tab positions the following field at a specified stop.
+Reducing a space before the tab changes the distance to the stop.
 
-[JLReq §3.6.2](../../spec/snapshot/index.html#types_of_tab_settings) places the “start position of the text” at the start tab.
-It leaves the order of stop selection and §3.8.3 reduction open.
+## Decision
 
-## The reading
+Use the [line cost](line-break-cost.md) to select a break.
+On the chosen line, recalculate each stop from the reduced cursor and field width.
+Report any remaining overrun at the resulting line extent.
 
-### Decision
+## Alternatives
 
-The project uses the [line cost](line-break-cost.md) to choose breaks.
-On the selected line, resolve the tab stops again after reduction.
-Use the reduced cursor and the reduced field width.
-Report any remaining overrun on the actual line.
+Reusing the initial advance can move the field away from its stop.
 
-## Why
+## Consequences
 
-### Alternatives
+With a stop at 3000 units and a reduced cursor at 1500, the tab must advance by 1500 units.
 
-Freezing the initial tab advance saves a second pass but can move the target.
+## Confirmation
 
-### Consequences
-
-In `3.6.2/start-tab-follows-the-reduced-cursor`, a start tab targets 3,000.
-Removing 500 units before the tab moves the cursor to 1,500.
-The tab then spans 1,500 units.
-Keeping its earlier advance would move the target to 2,500 and hide the overrun.
-
-### Confirmation
-
-Check the position, tab advance, line extent, and diagnostic together.
-
-## What would change it
-
-Revisit the order if JLReq specifies that a tab keeps its initial advance during reduction.
+Check the position and the line diagnostic in the [worked example](../readings/tab-targets-after-reduction.md).
