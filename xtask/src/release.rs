@@ -3,6 +3,7 @@
 
 //! Keep release preparation and the checks before publication on the same workspace version.
 
+pub(crate) const PRODUCTS: [&str; 3] = ["jlreq-core", "jlreq", "jlreq-conformance"];
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub(crate) fn valid_date(date: &str) -> bool {

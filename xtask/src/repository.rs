@@ -25,7 +25,7 @@ const ARCHIVAL_LOG: &str = "DEVELOPMENT-HISTORY.md";
 pub(crate) const GATE: Gate = Gate {
     name: "repository",
     purpose: concat!(
-        "the 0.1.0 workspace is release-ready, tracked UTF-8 files use LF, local Markdown ",
+        "the workspace is release-ready, tracked UTF-8 files use LF, local Markdown ",
         "links resolve, every shell script is named by shellcheck, Cargo example outputs are unique, every documented census figure is the figure the census produced, ",
         "every CI check reaches the required status bridge through `ci-required`, the shared milestones ",
         "partition the published suite, and each engine.toml names recipes the Justfile has, a ",
@@ -1144,20 +1144,42 @@ fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
     found
 }
 
-/// Keep the manifests publishable and the release documents present.
-fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
+fn declares(source: &str, section: &str, item: &str) -> bool {
+    let mut selected = false;
+    source.lines().map(str::trim).any(|line| {
+        if line.starts_with('[') {
+            selected = line == section;
+        }
+        selected && line == item
+    })
+}
+
+/// Check each package using the version Cargo selected for the workspace.
+pub(crate) fn release_manifest_violations(root: &Path) -> io::Result<Vec<String>> {
+    let version = crate::release::VERSION;
     let mut violations = Vec::new();
     let workspace = fs::read_to_string(root.join("Cargo.toml"))?;
-    if !workspace.contains("version = \"0.1.0\"") {
-        violations.push("Cargo.toml: the release-ready workspace uses version 0.1.0".to_owned());
+    if !declares(
+        &workspace,
+        "[workspace.package]",
+        &format!("version = \"{version}\""),
+    ) {
+        violations.push(format!(
+            "Cargo.toml: the workspace must use version {version}"
+        ));
     }
-
-    for manifest in [
-        "crates/jlreq/Cargo.toml",
-        "crates/jlreq-core/Cargo.toml",
-        "crates/jlreq-conformance/Cargo.toml",
-    ] {
-        let source = fs::read_to_string(root.join(manifest))?;
+    let core = format!("jlreq-core = {{ version = \"{version}\", path = \"../jlreq-core\" }}");
+    for package in crate::release::PRODUCTS {
+        let manifest = format!("crates/{package}/Cargo.toml");
+        let source = fs::read_to_string(root.join(&manifest))?;
+        if !declares(&source, "[package]", "version.workspace = true") {
+            violations.push(format!("{manifest}: inherit the workspace version"));
+        }
+        if package != "jlreq-core" && !declares(&source, "[dependencies]", &core) {
+            violations.push(format!(
+                "{manifest}: jlreq-core needs version {version} plus its local path"
+            ));
+        }
         if source.lines().any(|line| line.trim() == "publish = false") {
             violations.push(format!("{manifest}: release packages must be publishable"));
         }
@@ -1168,18 +1190,12 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
         }
     }
 
-    for manifest in [
-        "crates/jlreq/Cargo.toml",
-        "crates/jlreq-conformance/Cargo.toml",
-    ] {
-        let source = fs::read_to_string(root.join(manifest))?;
-        if !source.contains("jlreq-core = { version = \"0.1.0\", path = \"../jlreq-core\" }") {
-            violations.push(format!(
-                "{manifest}: jlreq-core needs version 0.1.0 plus its local path"
-            ));
-        }
-    }
+    Ok(violations)
+}
 
+/// Keep the manifests publishable and the release documents present.
+pub(crate) fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
+    let mut violations = release_manifest_violations(root)?;
     let changelog = fs::read_to_string(root.join("CHANGELOG.md"))?;
     let headings = changelog
         .lines()
@@ -1192,7 +1208,7 @@ fn release_ready_state_violations(root: &Path) -> io::Result<Vec<String>> {
     };
     if !valid {
         violations.push(
-            "CHANGELOG.md: use [Unreleased], optionally followed by one finalized 0.1.0 heading"
+            "CHANGELOG.md: use [Unreleased], optionally followed by the finalized release heading"
                 .to_owned(),
         );
     }
@@ -1865,6 +1881,47 @@ mod tests {
             unresolved_link(root, &document, "../../README.md#usage"),
             Ok(None)
         ));
+    }
+
+    #[test]
+    fn products_inherit_the_candidate_and_require_the_local_core() -> io::Result<()> {
+        let version = env!("CARGO_PKG_VERSION");
+        let workspace = format!("[workspace.package]\nversion = \"{version}\"");
+        let package = "[package]\nversion.workspace = true\ninclude = [\"LICENSE-MIT\", \"LICENSE-APACHE\", \"README.md\"]";
+        let consumer = format!(
+            "{package}\n[dependencies]\njlreq-core = {{ version = \"{version}\", path = \"../jlreq-core\" }}"
+        );
+        let manifest = "crates/jlreq/Cargo.toml";
+        let fixture = crate::write::Scratch::new(
+            "release-manifests",
+            &[
+                ("Cargo.toml", &workspace),
+                ("crates/jlreq-core/Cargo.toml", package),
+                (manifest, &consumer),
+                ("crates/jlreq-conformance/Cargo.toml", &consumer),
+                ("CHANGELOG.md", "## [Unreleased]"),
+                (".github/REPOSITORY-SETTINGS.md", ""),
+                ("LICENSE-MIT", ""),
+                ("LICENSE-APACHE", ""),
+            ],
+        )?;
+        let root = fixture.path();
+        let check = || release_ready_state_violations(root);
+        assert!(check()?.is_empty());
+        for changed in [
+            consumer.replace("version.workspace", "rust-version.workspace"),
+            consumer.replace(version, "0.0.0"),
+            consumer.replace("[dependencies]", "[dev-dependencies]"),
+            consumer.replace("jlreq-core =", "# jlreq-core ="),
+        ] {
+            crate::write::file(&root.join(manifest), changed.as_bytes())?;
+            assert!(check()?.iter().any(|error| error.starts_with(manifest)));
+        }
+        crate::write::file(&root.join(manifest), consumer.as_bytes())?;
+        let misplaced = workspace.replace("[workspace.package]", "[workspace.metadata]");
+        crate::write::file(&root.join("Cargo.toml"), misplaced.as_bytes())?;
+        assert!(check()?.iter().any(|error| error.starts_with("Cargo.toml")));
+        Ok(())
     }
 
     #[test]
