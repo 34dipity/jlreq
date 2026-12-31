@@ -1884,7 +1884,7 @@ mod tests {
     }
 
     #[test]
-    fn products_inherit_the_candidate_and_require_the_local_core() -> io::Result<()> {
+    fn products_inherit_the_candidate_and_require_the_local_core() {
         let version = env!("CARGO_PKG_VERSION");
         let workspace = format!("[workspace.package]\nversion = \"{version}\"");
         let package = "[package]\nversion.workspace = true\ninclude = [\"LICENSE-MIT\", \"LICENSE-APACHE\", \"README.md\"]";
@@ -1904,24 +1904,35 @@ mod tests {
                 ("LICENSE-MIT", ""),
                 ("LICENSE-APACHE", ""),
             ],
-        )?;
+        )
+        .expect("make the manifest fixture");
         let root = fixture.path();
         let check = || release_ready_state_violations(root);
-        assert!(check()?.is_empty());
+        assert_eq!(check().expect("read valid manifests"), Vec::<String>::new());
         for changed in [
             consumer.replace("version.workspace", "rust-version.workspace"),
             consumer.replace(version, "0.0.0"),
             consumer.replace("[dependencies]", "[dev-dependencies]"),
             consumer.replace("jlreq-core =", "# jlreq-core ="),
         ] {
-            crate::write::file(&root.join(manifest), changed.as_bytes())?;
-            assert!(check()?.iter().any(|error| error.starts_with(manifest)));
+            crate::write::file(&root.join(manifest), changed.as_bytes()).expect("write a manifest");
+            assert!(
+                check()
+                    .expect("read changed manifests")
+                    .iter()
+                    .any(|error| error.starts_with(manifest))
+            );
         }
-        crate::write::file(&root.join(manifest), consumer.as_bytes())?;
+        crate::write::file(&root.join(manifest), consumer.as_bytes()).expect("write a manifest");
         let misplaced = workspace.replace("[workspace.package]", "[workspace.metadata]");
-        crate::write::file(&root.join("Cargo.toml"), misplaced.as_bytes())?;
-        assert!(check()?.iter().any(|error| error.starts_with("Cargo.toml")));
-        Ok(())
+        crate::write::file(&root.join("Cargo.toml"), misplaced.as_bytes())
+            .expect("write a manifest");
+        assert!(
+            check()
+                .expect("read changed manifests")
+                .iter()
+                .any(|error| error.starts_with("Cargo.toml"))
+        );
     }
 
     #[test]
