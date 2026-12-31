@@ -134,13 +134,35 @@ struct Suite {
     anchors: Option<BTreeSet<String>>,
     /// Units per ideographic em, read from the crate that declares it.
     units_per_em: Option<i64>,
-    /// The rules a later milestone covers, and which milestone that is.
-    deferrals: Ledger,
+    /// The classifications of the rules in the inventory.
+    ledger: Ledger,
     /// The milestones `ROADMAP.md` declares, which a deferral names one of.
     milestones: Milestones,
 }
 
 impl Suite {
+    #[cfg(test)]
+    fn with_evidence(ledger: Ledger, origins: documents::Origins) -> Self {
+        Self {
+            domains: domains::Domains::default(),
+            passage_violations: Vec::new(),
+            directory_exists: false,
+            files: Vec::new(),
+            protocol_cases: None,
+            limits: None,
+            origins,
+            protocol_schema: None,
+            document_schema: None,
+            schema: None,
+            rules: None,
+            questions: None,
+            anchors: None,
+            units_per_em: Some(720),
+            ledger,
+            milestones: Milestones::default(),
+        }
+    }
+
     /// Read the suite and the two inventories it is checked against.
     fn read(root: &Path) -> io::Result<Self> {
         let directory = root.join(CASES_DIR);
@@ -164,7 +186,7 @@ impl Suite {
             questions: read_questions(&root.join(QUESTIONS_INVENTORY))?,
             anchors: read_inventory(&root.join(ANCHORS_INVENTORY), "address")?,
             units_per_em: units_per_em(root)?,
-            deferrals: Ledger::read(root)?,
+            ledger: Ledger::read(root)?,
             milestones: Milestones::read(root)?,
         })
     }
@@ -220,7 +242,7 @@ impl Suite {
             self.document_schema.as_deref(),
             self.protocol_cases.is_some(),
         ));
-        violations.extend(self.deferrals.examine(deferral::Reference {
+        violations.extend(self.ledger.examine(deferral::Reference {
             inventory: self.rules.as_ref(),
             covered: Some(&self.covered(&cases)),
             milestones: &self.milestones,
@@ -238,7 +260,6 @@ impl Suite {
     /// Every rule the suite covers today: the addresses the cases name, and the addresses the `covers` families credit.
     ///
     /// Without the inventory a family credits nothing, because a pattern names rules by being matched against them and there is nothing to match.
-    /// That is the same reading `coverage` takes, and it is what keeps a deferral from being called stale by a pattern nobody could resolve.
     fn covered<'a>(&'a self, cases: &'a [Case]) -> BTreeSet<&'a str> {
         match self.rules.as_ref() {
             Some(inventory) => declared_addresses(cases, inventory),
@@ -274,7 +295,7 @@ impl Suite {
         }
         let mut found = unresolved_addresses(cases, inventory, self.anchors.as_ref());
         let declared = declared_addresses(cases, inventory);
-        let classified = self.deferrals.classified();
+        let classified = self.ledger.classified();
         let uncovered: Vec<&str> = inventory
             .iter()
             .filter(|rule| !declared.contains(rule.as_str()) && !classified.contains(rule.as_str()))
@@ -305,7 +326,7 @@ impl Suite {
             .flat_map(Case::credited)
             .filter(|rule| inventory.contains(*rule))
             .collect();
-        let classified = self.deferrals.classified();
+        let classified = self.ledger.classified();
         let missing: Vec<&str> = inventory
             .iter()
             .map(String::as_str)
@@ -392,7 +413,7 @@ impl Suite {
                 },
             },
         ];
-        lines.push(self.deferrals.census(self.rules.as_ref()));
+        lines.push(self.ledger.census(self.rules.as_ref()));
         lines.extend(self.coverage_census(cases));
         lines
     }
@@ -415,11 +436,8 @@ impl Suite {
             return lines;
         }
         if let Some(inventory) = self.rules.as_ref() {
-            let (with_case, classified, uncovered) = split(
-                inventory,
-                &self.covered(cases),
-                &self.deferrals.classified(),
-            );
+            let (with_case, classified, uncovered) =
+                split(inventory, &self.covered(cases), &self.ledger.classified());
             lines.push(format!(
                 "checked coverage: {with_case} of {total} inventoried rule(s) have a case, \
                  {classified} have classifications, {uncovered} are uncovered",
@@ -3447,9 +3465,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Case, Json, Ledger, Milestones, REQUIRED_BY_SHAPE, RULES_INVENTORY, Reference, Suite,
-        accept_arguments, check_input, check_permitted, check_question, check_schema, check_trims,
-        check_widow_threshold, declared_addresses, declared_units_per_em, deferral, examine_file,
+        Case, Json, Ledger, REQUIRED_BY_SHAPE, RULES_INVENTORY, Reference, Suite, accept_arguments,
+        check_input, check_permitted, check_question, check_schema, check_trims,
+        check_widow_threshold, declared_addresses, declared_units_per_em, examine_file,
         examine_protocol_suite, frame_pairs, inventory_column, is_path, parse_address, unique_ids,
         unresolved_addresses,
     };
@@ -3732,26 +3750,12 @@ mod tests {
             .collect()
     }
 
-    /// A suite with nothing generated behind it and nothing deferred.
+    fn suite_with_ledger(ledger: Ledger) -> Suite {
+        Suite::with_evidence(ledger, super::documents::Origins::empty())
+    }
+
     fn bare_suite() -> Suite {
-        Suite {
-            domains: super::domains::Domains::default(),
-            passage_violations: Vec::new(),
-            directory_exists: false,
-            files: Vec::new(),
-            protocol_cases: None,
-            limits: None,
-            origins: super::documents::Origins::empty(),
-            protocol_schema: None,
-            document_schema: None,
-            schema: None,
-            rules: None,
-            questions: None,
-            anchors: None,
-            units_per_em: Some(720),
-            deferrals: Ledger::default(),
-            milestones: Milestones::default(),
-        }
+        suite_with_ledger(Ledger::default())
     }
 
     #[test]
@@ -5281,10 +5285,7 @@ mod tests {
 
     #[test]
     fn a_classification_can_explain_a_missing_case() {
-        let mut suite = bare_suite();
-        suite.rules = Some(inventory());
-        suite.directory_exists = true;
-        suite.deferrals = Ledger::of(
+        let mut suite = suite_with_ledger(Ledger::of(
             r#"[[editorial]]
 rule = "B.1@cl-05,cl-05"
 why = "The advice in spec/snapshot/index.html concerns editing."
@@ -5292,7 +5293,9 @@ why = "The advice in spec/snapshot/index.html concerns editing."
 rule = "B.1@cl-05,cl-19"
 why = "The choice in spec/snapshot/index.html has no visible effect."
 "#,
-        );
+        ));
+        suite.rules = Some(inventory());
+        suite.directory_exists = true;
         let cases = cases_of(&file_with(MINIMAL));
         let found = suite.coverage(&cases);
         assert!(found.is_empty(), "{found:#?}");
@@ -5307,25 +5310,28 @@ why = "The choice in spec/snapshot/index.html has no visible effect."
 
     #[test]
     fn a_schedule_cannot_replace_a_case() {
-        let mut suite = bare_suite();
+        let mut suite = suite_with_ledger(Ledger::of(
+            "[[deferred]]\nrule = \"B.1@cl-05,cl-05\"\nmilestone = \"M2\"\nwhy = \"Planned.\"\n",
+        ));
         suite.rules = Some(inventory());
         suite.directory_exists = true;
-        suite.deferrals = Ledger::of(
-            "[[deferred]]\nrule = \"B.1@cl-05,cl-05\"\nmilestone = \"M2\"\nwhy = \"Planned.\"\n",
-        );
         let cases = cases_of(&file_with(MINIMAL));
         let found = suite.coverage(&cases);
         assert!(found.iter().any(|message| {
             message.contains("2 inventoried rule(s) have neither a conformance case")
         }));
-        suite.deferrals = Ledger::of(
+    }
+
+    #[test]
+    fn a_case_contradicts_editorial_guidance_in_the_suite() {
+        let mut suite = suite_with_ledger(Ledger::of(
             "[[editorial]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n",
-        );
-        let stale = suite.deferrals.examine(deferral::Reference {
-            inventory: suite.rules.as_ref(),
-            covered: Some(&suite.covered(&cases)),
-            milestones: &suite.milestones,
-        });
+        ));
+        suite.rules = Some(inventory());
+        suite
+            .files
+            .push(("cases/3.1.9.json".to_owned(), file_with(MINIMAL)));
+        let (_, stale) = suite.examine();
         assert!(
             stale
                 .iter()

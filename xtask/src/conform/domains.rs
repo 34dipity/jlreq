@@ -589,7 +589,7 @@ impl Domains {
         let Some(rules) = &suite.rules else {
             return Vec::new();
         };
-        let classified = suite.deferrals.classified();
+        let classified = suite.ledger.classified();
         let mut required = rules
             .iter()
             .map(String::as_str)
