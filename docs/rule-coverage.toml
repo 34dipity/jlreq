@@ -112,3 +112,107 @@ why = "In `E.2-note-6/simple-ruby-complex-run-aware-expansion`, the entire 250-u
 [[owned]]
 rule = "E.2#7"
 why = "In `B.2-note-11/jukugo-ruby-complex-run-aware-expansion`, the third stage assigns all 250 available units to the gap between two jukugo compounds and leaves the following gap unchanged."
+
+[[owned]]
+rule = "E.2#11"
+why = "For consecutive Western characters, `E.2-note-11/two-western-characters/table-six-leaves-the-space-closed` keeps the gap closed under Table 6 and `E.2-note-11/two-western-characters/fourth-order-opportunity-opens` opens it under the fourth-order policy in `docs/decisions/western-character-fourth-order-expansion.md`."
+
+[[owned]]
+rule = "E.2#12"
+why = "The two clusters in the first tate-chu-yoko run in `E.2-note-12/tate-chu-yoko-run-aware-expansion` share an inline origin, while the second run starts at 1,250 units."
+
+[[owned]]
+rule = "3.1.2"
+why = "Case `3.1.2/punctuation-between-ideographs/half-em-frame` distinguishes the half-em frames of brackets, a comma, and a middle dot from the adjacent ideographs."
+
+[[owned]]
+rule = "3.2.4"
+why = "In `3.2.4/vertical-fixed-western-is-quasi-japanese`, the full-width Latin letter stays upright and occupies the same space as an ideograph."
+
+[[owned]]
+rule = "3.2.6"
+why = "Case `B/table-one-japanese-western-quarter-em` separates a proportional Western character from an ideograph by a quarter em, and `3.2.6/half-em-digit-after-japanese-text` checks a half-em digit after Japanese text."
+
+[[owned]]
+rule = "3.9.1"
+why = "The override in `3.9.2/unlisted-code-point-ideographic-override` assigns the unlisted character an ideographic class for spacing and preserves its supplied advance of 700 units."
+
+[[owned]]
+rule = "3.9.2"
+why = "The spacing and breaks in `3.9.2/unlisted-code-point-ideographic-override`, `3.9.2/ambiguous-context-highest-class-override`, and `3.9.2/grouped-numeral-by-role-without-role-is-western` reflect the classification choices for unlisted characters, ambiguous contexts, and grouped numerals that `classification_choices_change_black_box_spacing_and_breaks` checks."
+
+[[owned]]
+rule = "3.7.1"
+why = "The script follows the rotated base in `3.7.1/vertical-script-turns-with-the-full-em-base` and stays upright with a horizontal base in `3.7.1/explicit-horizontal-base-keeps-a-script-upright`."
+
+[[owned]]
+rule = "3.1.10"
+why = "Case `quick-start/two-lines` supplies the control break between ideographs, while `C.2-note-9/grouped-numeral-percent-stays-together`, `C.2-note-11/quantity-symbol-is-unbreakable`, and `C.2-note-12/repeated-western-clusters-stay-together` show the restrictions on numerals, units, and Western text."
+
+[[owned]]
+rule = "C.3"
+why = "Cases `C.3/kinsoku-level-very-loose`, `C.3/kinsoku-level-loose`, and `C.3/kinsoku-level-strict` produce distinct breaks for the same text, and `3.4.2/warichu-automatic-very-strict-horizontal` and `3.4.2/warichu-automatic-strict-horizontal` isolate the strictest convention inside warichu."
+
+[[owned]]
+rule = "C.2#1"
+why = "Treating the permitted iteration mark as an ideograph in `C.2-note-1/iteration-mark-before-a-question-mark/reclassify` changes the break before a question mark compared with `C.2-note-1/iteration-mark-before-a-question-mark/matrix`."
+
+[[owned]]
+rule = "C.2#2"
+why = "The prolonged sound mark follows the abbreviation on the same line in `C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify` but starts the second line in `C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/matrix`."
+
+[[owned]]
+rule = "C.2#3"
+why = "Case `B.2-note-16/small-kana-reclassifies-by-script` applies the hiragana class from `spec/derived/scripts.tsv`, while `3.4.2/warichu-automatic-very-strict-horizontal` and `3.4.2/warichu-automatic-strict-horizontal` distinguish the line-head restrictions on small katakana inside warichu."
+
+[[owned]]
+rule = "B.2#14"
+why = "In `B.2-note-14/permitted-iteration-mark-reclassifies`, the permitted iteration mark follows an ideograph at position 1250 after justification, illustrating the spacing effect of treating it as an ideograph."
+
+[[owned]]
+rule = "B.2#15"
+why = "Case `B.2-note-15/prolonged-mark-reclassifies-as-katakana` shows the spacing under the katakana treatment of a prolonged sound mark, which starts at 1250 after justification."
+
+[[owned]]
+rule = "B.2#16"
+why = "In `B.2-note-16/small-kana-reclassifies-by-script`, the spacing before a small hiragana character reflects its full-size class after relaxation."
+
+[[owned]]
+rule = "E.2#1"
+why = "Case `B.2-note-14/permitted-iteration-mark-reclassifies` assigns 250 units of expansion before the iteration mark under the ideographic treatment of §C.2 note 1."
+
+[[owned]]
+rule = "E.2#2"
+why = "Case `B.2-note-15/prolonged-mark-reclassifies-as-katakana` assigns 250 units of expansion before the prolonged sound mark under the katakana treatment of §C.2 note 2."
+
+[[owned]]
+rule = "E.2#3"
+why = "Case `B.2-note-16/small-kana-reclassifies-by-script` assigns 250 units of expansion before small hiragana under the full-size treatment of §C.2 note 3."
+
+[[owned]]
+rule = "3.1.7"
+why = "Even at the least restrictive level, `C/table-two-closing-bracket-common-to-all-levels` and `3.1.7/warichu-closing-bracket-begins-no-line-at-very-loose` keep ordinary and warichu closing brackets away from the line head."
+
+[[owned]]
+rule = "3.1.8"
+why = "Case `3.1.5/pattern-2-first-and-wrapped-opening-brackets` moves an opening bracket to the next line, and `3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose` checks the corresponding prohibition for a warichu bracket."
+
+[[owned]]
+rule = "3.1.11"
+why = "Case `C.2-note-5/same-inseparable-pair-refuses-break` preserves the solid dash pair on one overfull line, while `C.2-note-5/two-upper-halves-are-not-a-listed-pair` permits a break between two upper halves of an iteration mark."
+
+[[owned]]
+rule = "3.3.8"
+why = "The line search reserves space after ruby overhang in `3.3.8/any-overhang-stops-at-the-trimmed-bracket` and `3.3.8/reading-holds-the-quarter-em-that-remains`, while `long_ruby_respects_neighbor_overhang_budgets`, `ruby_neighbor_policy_selects_eligible_overhangs`, `long_ruby_respects_indent_overhang_policy`, and `ruby_break_search_remeasures_the_changing_neighbors` check the effects of neighbors, permissions, indentation, and candidate breaks."
+
+[[owned]]
+rule = "3.3.5"
+why = "Cases `3.3.5/horizontal-katatsuki-keeps-the-center` and `3.3.5/vertical-katatsuki-aligns-the-head` distinguish horizontal centering from vertical head alignment, and `long_ruby_respects_neighbor_and_indent_overhang_budgets` checks the centered fallback when adjacent text prevents overhang."
+
+[[owned]]
+rule = "3.3.6"
+why = "Case `3.3.6/group-ruby-flush-distributes-only-interior-space` shows flush spacing for shorter readings, while `3.3.6/long-group-ruby-jis-distributes-the-base`, `3.3.6/long-group-ruby-flush-distributes-only-the-base-interior`, and `group_ruby_longer_than_base_distributes_the_base_by_the_selected_method` distinguish the two methods of expanding a shorter base."
+
+[[owned]]
+rule = "3.3.7"
+why = "Cases `F.1/two-or-fewer-stay-with-base` and `3.3.7/short-phonetic-readings-center-in-horizontal-text` keep short phonetic readings with their bases, and `phonetic_jukugo_follows_runs_before_expanding_eligible_base_gaps` checks overhang and expansion for longer readings."
