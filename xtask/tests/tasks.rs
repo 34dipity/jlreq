@@ -1598,3 +1598,31 @@ fn describe_every_listed_development_command() {
         assert!(!summary.starts_with('('));
     }
 }
+
+#[test]
+fn give_the_windows_documentation_build_its_own_timeout() {
+    let config = read(".config/nextest.toml").expect("nextest profile");
+    let mut overrides = config.split("[[profile.default.overrides]]");
+    let defaults = overrides.next().expect("default profile");
+    assert!(defaults.lines().any(|line| line
+        == r#"slow-timeout = { period = "10s", terminate-after = 6, grace-period = "5s" }"#));
+    let entries = overrides
+        .filter_map(|section| section.split("\n[").next())
+        .filter(|section| section.contains("examples::tests::the_gate_holds_over_this_repository"))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 1);
+    let entry = entries.first().expect("the example build");
+    let settings = entry
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        settings,
+        BTreeSet::from([
+            "platform = 'cfg(windows)'",
+            "filter = 'package(=xtask) & test(=examples::tests::the_gate_holds_over_this_repository)'",
+            r#"slow-timeout = { period = "10s", terminate-after = 30, grace-period = "5s" }"#,
+        ])
+    );
+}
