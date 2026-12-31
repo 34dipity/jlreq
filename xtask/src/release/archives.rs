@@ -30,7 +30,7 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
         ".github/workflows/release.yml",
         ".github/workflows/release-check.yml",
     ] {
-        if !root.join(required).is_file() {
+        if !repository::path_is_file(&root.join(required))? {
             violations.push(format!("missing {required}"));
         }
     }
@@ -79,7 +79,8 @@ fn check_files(
         violations.push(format!("v{version} already exists"));
     }
     let name = format!("jlreq-{version}-crates.sha256");
-    let manifest = fs::read_to_string(dist.join(&name))?;
+    let manifest = fs::read_to_string(dist.join(&name))
+        .map_err(|error| io::Error::new(error.kind(), format!("{name}: {error}")))?;
     let mut listed = manifest
         .lines()
         .map(|line| line.replacen(" *", "  ", 1))
@@ -87,7 +88,8 @@ fn check_files(
     let mut expected = Vec::new();
     for package in super::PRODUCTS {
         let archive = format!("{package}-{version}.crate");
-        let bytes = fs::read(dist.join(&archive))?;
+        let bytes = fs::read(dist.join(&archive))
+            .map_err(|error| io::Error::new(error.kind(), format!("{archive}: {error}")))?;
         expected.push(format!("{}  {archive}", generate::sha256(&bytes)));
     }
     listed.sort_unstable();
@@ -104,6 +106,20 @@ fn check_files(
 mod tests {
     use crate::write::{self, Scratch};
     use std::io;
+
+    #[test]
+    fn a_missing_checksum_or_archive_identifies_its_path() -> io::Result<()> {
+        let scratch = Scratch::empty("missing-candidate")?;
+        let check = || super::check_files(scratch.path(), "0.2.4", "", &mut Vec::new());
+        let manifest = "jlreq-0.2.4-crates.sha256";
+        for name in [manifest, "jlreq-core-0.2.4.crate"] {
+            let error = check().expect_err("missing input");
+            assert_eq!(error.kind(), io::ErrorKind::NotFound);
+            assert!(error.to_string().contains(name));
+            write::file(&scratch.path().join(name), b"")?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn only_the_untagged_candidate_matches_its_archive_checksums() -> io::Result<()> {

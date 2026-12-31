@@ -1231,7 +1231,7 @@ fn is_initial_release_heading(line: &str) -> bool {
         .is_some_and(crate::release::valid_date)
 }
 
-fn path_is_file(path: &Path) -> io::Result<bool> {
+pub(crate) fn path_is_file(path: &Path) -> io::Result<bool> {
     path_metadata_matches(path, fs::Metadata::is_file)
 }
 
