@@ -6,24 +6,39 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # jlreq
 
-`jlreq` turns UTF-8 text, in-memory TTF/OTF/TTC data, a font size, and a line extent into renderer-independent, draw-ready glyph placements.
-It performs grapheme-aware font fallback, HarfRust shaping, UAX #9 bidi resolution, UAX #14 line segmentation, and deterministic Japanese composition through [`jlreq-core`](https://crates.io/crates/jlreq-core).
+`jlreq` lays out Japanese and mixed-script UTF-8 text from in-memory fonts.
+It selects a font for each grapheme and shapes text with HarfRust.
+It resolves bidirectional text under Unicode Standard Annex #9 and finds line breaks under Unicode Standard Annex #14.
+It uses [`jlreq-core`](https://github.com/34dipity/jlreq/tree/main/crates/jlreq-core) for Japanese composition.
+The result gives your renderer glyphs in visual order with physical coordinates and source ranges.
 
-## Install
+## Work from source
+
+Version 0.1.0 remains unreleased.
+Use Rust 1.88 or later.
+Check out the repository alongside your app directory.
 
 ```sh
-cargo add jlreq
+git clone https://github.com/34dipity/jlreq.git
+cd jlreq
+mise install
 ```
 
-```toml
-[dependencies]
-jlreq = "0.1"
+Return to the app directory and add the local dependency.
+
+```sh
+cargo add --path ../jlreq/crates/jlreq
 ```
 
-The minimum supported Rust version is 1.88.
-No font ships with the crate: layout takes font *bytes* you supply, so grab a TTF/OTF such as [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) to try the examples,
-which read a font path from their first argument.
-Optional OS font discovery is behind a feature: `cargo add jlreq --features system-fonts`.
+To discover fonts on the operating system, enable the `system-fonts` feature.
+
+```sh
+cargo add --path ../jlreq/crates/jlreq --features system-fonts
+```
+
+The crate doesn't include fonts.
+Supply the bytes of a TrueType or OpenType font such as [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP).
+The examples read a font path from their first argument.
 
 The Unicode version in `jlreq_core::SPECIFICATION` identifies the tables in the layout core.
 The [text libraries](https://github.com/34dipity/jlreq/blob/main/docs/adr/support-compatible-dependencies-and-check-unicode-data-by-operation.md) use separate data for shaping, bidirectional text, and segmentation.
