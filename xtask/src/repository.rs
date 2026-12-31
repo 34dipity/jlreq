@@ -1146,12 +1146,16 @@ fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
 
 fn declares(source: &str, section: &str, item: &str) -> bool {
     let mut selected = false;
-    source.lines().map(str::trim).any(|line| {
-        if line.starts_with('[') {
-            selected = line == section;
-        }
-        selected && line == item
-    })
+    source
+        .lines()
+        .map(shared::before_comment)
+        .map(str::trim)
+        .any(|line| {
+            if line.starts_with('[') {
+                selected = line == section;
+            }
+            selected && line == item
+        })
 }
 
 /// Check each package using the version Cargo selected for the workspace.
@@ -1180,7 +1184,7 @@ pub(crate) fn release_manifest_violations(root: &Path) -> io::Result<Vec<String>
                 "{manifest}: jlreq-core needs version {version} plus its local path"
             ));
         }
-        if source.lines().any(|line| line.trim() == "publish = false") {
+        if declares(&source, "[package]", "publish = false") {
             violations.push(format!("{manifest}: release packages must be publishable"));
         }
         for required in ["LICENSE-MIT", "LICENSE-APACHE", "README.md"] {
@@ -1909,11 +1913,31 @@ mod tests {
         let root = fixture.path();
         let check = || release_ready_state_violations(root);
         assert_eq!(check().expect("read valid manifests"), Vec::<String>::new());
+        let with_notes = |source: &str| {
+            source
+                .lines()
+                .map(|line| format!("{line} # local note\n"))
+                .collect::<String>()
+        };
+        for (path, contents) in [("Cargo.toml", &workspace), (manifest, &consumer)] {
+            crate::write::file(&root.join(path), with_notes(contents).as_bytes())
+                .expect("write a commented manifest");
+        }
+        assert_eq!(
+            check().expect("read the commented manifests"),
+            Vec::<String>::new()
+        );
+        assert!(super::declares(
+            "[package] # table\nname = \"a#b\" # note",
+            "[package]",
+            "name = \"a#b\""
+        ));
         for changed in [
             consumer.replace("version.workspace", "rust-version.workspace"),
             consumer.replace(version, "0.0.0"),
             consumer.replace("[dependencies]", "[dev-dependencies]"),
             consumer.replace("jlreq-core =", "# jlreq-core ="),
+            consumer.replace("[package]", "[package]\npublish = false # internal build"),
         ] {
             crate::write::file(&root.join(manifest), changed.as_bytes()).expect("write a manifest");
             assert!(
