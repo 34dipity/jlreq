@@ -344,7 +344,7 @@ A milestone table, and a table of what `spec/derived/` holds, belongs in `docs/g
 Use tracked paths in backticks in source comments, build files, the coverage ledger, design documents, and ADRs in force.
 A path git ignores, such as `spec/upstream/`, is outside the tree by design, and an ADR whose front matter states `status: superseded` may name a path that a later decision removed.
 When a sentence restates a figure in a phrasing the gate does not know yet, add the phrasing to `xtask/src/facts.rs` rather than leave the figure to drift.
-`CHANGELOG.md` and `DEVELOPMENT-HISTORY.md` are archival, and exempt, as are the verbatim copies of other authors' text under `spec/snapshot/` and `LICENSES/`.
+`just facts` skips `CHANGELOG.md` and the copies of other authors' text under `spec/snapshot/` and `LICENSES/`.
 
 ## Commits
 

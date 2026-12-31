@@ -4,26 +4,42 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# jlreq
+# Using jlreq
 
-`jlreq` turns UTF-8 text, in-memory TTF/OTF/TTC data, a font size, and a line extent into renderer-independent, draw-ready glyph placements.
-It performs grapheme-aware font fallback, HarfRust shaping, UAX #9 bidi resolution, UAX #14 line segmentation, and deterministic Japanese composition through [`jlreq-core`](https://crates.io/crates/jlreq-core).
+`jlreq` lays out Japanese and mixed-script UTF-8 text from in-memory fonts.
+It selects a font for each grapheme and shapes text with HarfRust.
+It resolves bidirectional text under Unicode Standard Annex #9.
+It finds line breaks under Unicode Standard Annex #14.
+It uses [`jlreq-core`](https://github.com/34dipity/jlreq/tree/main/crates/jlreq-core) for Japanese composition.
+The result gives your renderer glyphs in visual order with physical coordinates and source ranges.
 
-## Install
+## Work from source
+
+Version 0.1.0 remains unreleased.
+Use Rust 1.88 or later.
+Check out the repository alongside your app directory.
 
 ```sh
-cargo add jlreq
+git clone https://github.com/34dipity/jlreq.git
+cd jlreq
+mise install
 ```
 
-```toml
-[dependencies]
-jlreq = "0.1"
+Return to the app directory and add the local dependency.
+
+```sh
+cargo add --path ../jlreq/crates/jlreq
 ```
 
-The minimum supported Rust version is 1.88.
-No font ships with the crate: layout takes font *bytes* you supply, so grab a TTF/OTF such as [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) to try the examples,
-which read a font path from their first argument.
-Optional OS font discovery is behind a feature: `cargo add jlreq --features system-fonts`.
+To discover fonts on the operating system, enable the `system-fonts` feature.
+
+```sh
+cargo add --path ../jlreq/crates/jlreq --features system-fonts
+```
+
+The crate doesn't include fonts.
+Supply the bytes of a TrueType or OpenType font such as [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP).
+The examples read a font path from their first argument.
 
 The Unicode version in `jlreq_core::SPECIFICATION` identifies the tables in the layout core.
 The [text libraries](https://github.com/34dipity/jlreq/blob/main/docs/adr/support-compatible-dependencies-and-check-unicode-data-by-operation.md) use separate data for shaping, bidirectional text, and segmentation.
@@ -65,20 +81,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`TextLayout` owns every font resource referenced by its glyphs, so it can be passed to a renderer without retaining `FontLibrary`.
-Retained font IDs can be sparse; resolve each `GlyphPlacement::font_id` with `TextLayout::font`.
-Glyphs preserve the original UTF-8 byte range, draw origin, size, effective variation axes, advances, transform, bidi level, cell bounds, and visual draw order.
-`GlyphPlacement::origin` returns a `Point`, and `advance` and `offset` each return a `Displacement`.
-Use `glyph.advance().x()` for the horizontal advance in layout units.
-Use `glyph.advance().x_26_6()` for the exact fixed-point value.
-`GlyphPlacement::transform` returns the same `CoordinateTransform` as the core.
-`FontResource` also preserves system-selected default axes,
-synthetic bold/skew state, and em-relative design metrics (`FontResource::metrics`) for underline, strikethrough, and baseline work.
-Rasterization, drawing, PDF serialization, and GPU integration remain renderer concerns.
+`TextLayout` retains the font resources its glyphs use.
+Your renderer can use the result after you drop `FontLibrary`.
+Font identifiers can have gaps.
+Resolve each `GlyphPlacement::font_id` with `TextLayout::font`.
 
-Glyph, line, and layout `bounds` are physical layout-cell bounds rather than ink bounds.
-They include whitespace and annotation cells.
-Outline ink bounds remain a renderer concern.
+Each placement preserves the UTF-8 byte range and the bidirectional level.
+Use the draw origin, effective size, variation axes, and transform in visual order.
+`GlyphPlacement::origin` returns a `Point`.
+`advance` and `offset` each return a `Displacement`.
+Use `glyph.advance().x()` for the horizontal advance in layout units.
+Use `glyph.advance().x_26_6()` for the exact value in units of 1/64.
+`GlyphPlacement::transform` returns the same `CoordinateTransform` as the core.
+
+`FontResource` retains the default axes and the synthetic weight and skew.
+Use `FontResource::metrics` to align underlines, strikethroughs, and baselines.
+Your renderer handles rasterization, drawing, and output to PDF or a graphics device.
+
+`GlyphPlacement::cell_bounds` gives the physical bounds of a layout cell.
+The bounds of lines and layouts also include whitespace and annotation cells.
+Use the selected font outline to compute ink bounds.
 
 Reuse a `LayoutEngine` for repeated calls.
 Call `engine.traced(&mut trace)` to record the decisions of `layout` or `layout_document`.
@@ -94,11 +116,13 @@ A layout with a page format rejects a region plan.
 Use `jlreq::replay::write` to save either request in `jlreq.replay/1`.
 Read the report with `jlreq::replay::read` and supply the same fonts to `Bundle::replay`.
 
-## Composition policy (組版ポリシー)
+## Composition policy
 
-Every JLReq 2020 alternative — kinsoku strictness, hanging punctuation, ruby overhang,
-adjustment order, and the rest — is one typed `Style` value, applied through `LayoutOptions::with_style`.
-`Style::jlreq_2020()` is the default reading of the specification; `book_2020()`, `magazine_2020()`, `newspaper_2020()`, and `jis_reading_2020()` are the other published profiles, and `StyleBuilder` overrides any single choice.
+`Style` controls line breaking, hanging punctuation, ruby overhang, and spacing.
+Apply a policy with `LayoutOptions::with_style`.
+The default profile is `Style::jlreq_2020()`.
+You can also choose `book_2020()`, `magazine_2020()`, `newspaper_2020()`, or `jis_reading_2020()`.
+Use `StyleBuilder` to override a single choice.
 
 ```rust no_run
 use jlreq::{FontSize, LayoutOptions, LineExtent, Style};
@@ -120,7 +144,8 @@ For `漢字`, pass `["かん", "じ"]` so the line can break between the two cha
 The shaper keeps ligatures within a reading.
 A combining mark belongs in the same reading as its base character.
 Use `group_ruby` for a single reading that stays together, or `ruby` for explicit runs.
-Furiwake balances its sublines on its own — supply `mandatory_break` positions inside the range only when you want explicit splits.
+`furiwake` balances its sublines automatically.
+Place `mandatory_break` inside the range to choose where to split.
 
 <!-- jlreq-example: document -->
 ```rust no_run
@@ -164,7 +189,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Paragraph styles
 
-`ParagraphStyle` overrides the measure, alignment, JLReq policy, first-line indent, widow policy, or tab stops for every paragraph a range contains — indented body text, a narrower quotation, a centered heading — while `LayoutOptions` carries the document-wide defaults (`with_first_line_indent`, `with_widow`, `with_tab_stops`).
+`LayoutOptions` sets defaults for the entire document.
+Use `with_first_line_indent` to indent the first line.
+Use `with_widow` and `with_tab_stops` for the widow policy and tab stops.
+`ParagraphStyle` overrides the defaults for each paragraph inside the range.
+You can also change the line length, alignment, and composition policy by paragraph.
 
 ```rust no_run
 use jlreq::{
@@ -200,9 +229,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Editing geometry
 
-`caret_rect` requires the affinity returned by hit testing.
-This preserves the selected visual edge at wraps, paragraph breaks, and bidi boundaries.
-The layout also carries the rest of an editor's needs: visual caret motion (`next_visual_caret`), line-to-line motion (`caret_next_line`), grapheme/word/sentence segmentation with dictionary-backed Japanese word boundaries (`word_range_at`), per-glyph construct attribution (`GlyphPlacement::construct`), and filled per-line selection highlighting (`selection_rects_filled`).
+Pass the affinity from `hit_test` to `caret_rect` to keep the selected visual edge.
+The edge matters at line wraps, paragraph breaks, and bidirectional boundaries.
+Use `next_visual_caret` to move in visual order and `caret_next_line` to move between lines.
+
+The layout exposes grapheme, word, and sentence boundaries.
+`word_range_at` uses a dictionary for Japanese word boundaries.
+`GlyphPlacement::construct` identifies the enclosing structure.
+Use `selection_rects_filled` to highlight a selection through the end of a line.
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, Point};
@@ -240,7 +274,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Invalid input and exhausted limits return `LayoutError` without a partial result.
 For `LayoutError::CoreComposition`, `message()` explains the failure.
 Follow `std::error::Error::source` to the original `ComposeError`.
-`font.missing-glyph` reports a grapheme no registered face covers, and `font.unknown-family` reports a span family no registered face declares.
+`font.missing-glyph` reports a grapheme that no registered face covers.
+`font.unknown-family` reports a family that no registered face declares.
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
@@ -267,11 +302,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The optional `system-fonts` feature exposes Fontique-backed OS font discovery.
-Layout from explicit font bytes is deterministic across supported operating systems; selection from a changing system collection is intentionally outside that guarantee.
-Global values,
-system-selected defaults, and span values are merged per variation tag in that order, with the last value winning.
+## System fonts
 
-Licensed under MIT or Apache-2.0, at your option.
+The `system-fonts` feature uses Fontique to find fonts on your operating system.
+Explicit font bytes give repeatable results across supported operating systems.
+Changes to the system font collection can affect font selection.
+
+For each variation tag, the engine starts with the global value.
+It applies the default from the system and then the value for the span.
+The last value wins.
+
+## License
+
+Choose `MIT` or `Apache-2.0`.
 
 See the [project contacts](https://github.com/34dipity/jlreq#contact) for bug reports, feature requests, and private inquiries.

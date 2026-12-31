@@ -24,12 +24,25 @@ Preparation doesn't publish crates, create the `v0.1.0` tag, or create a GitHub 
 
 ## Work from source
 
-Until publication, work from the source checkout:
+Use a source checkout until the first release.
 
 ```sh
 git clone https://github.com/34dipity/jlreq.git
 cd jlreq
 mise install
+```
+
+To add `jlreq` to a Rust app, open its directory alongside the `jlreq` checkout.
+Run the following command from the app directory.
+
+```sh
+cargo add --path ../jlreq/crates/jlreq
+```
+
+To discover fonts on the operating system, enable the `system-fonts` feature.
+
+```sh
+cargo add --path ../jlreq/crates/jlreq --features system-fonts
 ```
 
 The `jlreq` library requires Rust 1.88.
@@ -39,13 +52,12 @@ Layout takes font bytes supplied by the caller.
 The runnable examples read a font path from their first argument.
 Use a TrueType or OpenType font such as [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP).
 Font files commonly use the `.ttf` or `.otf` extension.
-The optional `system-fonts` feature enables OS font discovery.
 The [Japanese guide](guide.ja.md) describes usage in Japanese.
 
 ## Quick start
 
 The following example is identical to the `jlreq` crate's compiled doctest.
-The repository's example gate compares both copies and runs the guide's copy with a fixture font:
+The repository compares both copies and runs the guide's copy with a fixture font.
 
 <!-- jlreq-example: quickstart -->
 ```rust
@@ -97,6 +109,8 @@ For clipping and decorations, a rasterizer derives ink bounds from the selected 
 Use `glyph.advance().x()` for the horizontal advance in layout units and `glyph.advance().x_26_6()` for the exact count of sixty-fourths of a unit.
 The same suffix gives exact lengths on rectangles, lines, trims, and regions.
 For example, `trim.amount()` returns an `f32` and `trim.amount_26_6()` returns an `i32`.
+The `glyph.font_size_26_6()` method returns the size along the block axis as a `BlockExtent`.
+Call `glyph.font_size_26_6().units()` for the exact integer count.
 
 ## Coordinate system
 
@@ -210,6 +224,8 @@ Horizontal and vertical results use physical coordinates.
 Latin rotation, upright CJK, and tate-chu-yoko use those coordinates.
 Per-line visual reordering follows [Unicode Standard Annex #9](https://www.unicode.org/reports/tr9/tr9-51.html).
 Hit testing also uses physical coordinates.
+The `hit_test` method returns a `HitTest` value.
+Use `layout.caret_rect(hit.byte_offset(), hit.affinity())` to get the corresponding caret rectangle.
 The caller needs no logical-to-physical conversion for caret and selection rectangles.
 The layout supports visual and line-to-line caret motion with grapheme boundaries.
 It also provides dictionary-backed Japanese word segmentation.
@@ -386,15 +402,14 @@ Both protocols use the specification identifier `jlreq-2020-08-11+unicode-17.0.0
 The [protocol design](design/conformance.md) describes the requests and responses.
 The [census summary](generated/conformance-summary.md) compares Rust, Haskell, OCaml, and Racket across all six pairs.
 The project doesn't claim complete conformance to [Japanese Industrial Standards (JIS)](https://www.jisc.go.jp/qa/a3-1.html) X 4051.
-Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/34dipity/jlreq/issues/45).
+The [geometry regression test](../crates/jlreq/tests/geometry.rs) checks the [captured layout](https://github.com/34dipity/jlreq/issues/45) and the result of reusing the same engine.
 
-```sh
-just check          # formatting, lint, architecture, provenance, and repository hygiene
-just test           # workspace tests and doctests
-just examples       # compile and run every documentation example against a fixture font
-just package        # isolated offline verification of all three .crate files
-just release-check  # every reversible acceptance gate; never publishes
-```
+Run the checks from the repository root.
+`just check` verifies formatting, lint rules, architecture, and provenance.
+`just test` runs workspace tests and doctests.
+`just examples` compiles the documentation examples and runs the executable ones with a fixture font.
+`just package` verifies each crate archive offline.
+`just release-check` runs all acceptance checks without publishing.
 
 The [public API inventory](public-api.toml) records the frozen 0.1.x API.
 The [error reference](error-codes.md) describes stable failures and diagnostics.

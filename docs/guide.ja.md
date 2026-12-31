@@ -4,31 +4,42 @@ SPDX-FileCopyrightText: 2026 jlreq contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# `jlreq` 0.1.0 日本語利用ガイド
+# `jlreq`の使い方
 
-`jlreq` は、UTF-8本文とメモリ上のTTF/OTF/TTCを受け取り、描画順のグリフ、物理座標、
-元本文のバイト範囲、使用フォント、診断をまとめた `TextLayout` を返します。
-字形のラスタライズ、PDF/GPUへの出力、描画自体はレンダラーの責任です。
+`jlreq`はUTF-8の本文とフォントのバイト列を受け取り、描画順のグリフと物理座標を`TextLayout`にまとめます。
+組版結果には、本文のバイト範囲、使用フォント、診断も含まれます。
+字形のラスタライズ、PDFやGPUへの出力、描画はレンダラーが担います。
 
-このガイドのコード例はすべて完全なプログラムで、第一引数にフォントファイルのパスを取ります。
-リポジトリのゲートが各例をfixtureフォントで実際にコンパイル・実行するため、ここに載っているコードは常に現行APIで動きます。
+`jlreq-core`はシェーピング済みのクラスタを組版します。
+`jlreq-conformance`は段落と文書の組版結果を検査します。
 
-## インストール
+## ソースから使う
+
+バージョン0.1.0は未公開です。
+アプリのディレクトリと同じ階層にソースを取得します。
 
 ```sh
-cargo add jlreq
+git clone https://github.com/34dipity/jlreq.git
+cd jlreq
+mise install
 ```
 
-```toml
-[dependencies]
-jlreq = "0.1"
+アプリのディレクトリに移動し、ローカルの`jlreq`を依存関係に追加します。
+
+```sh
+cargo add --path ../jlreq/crates/jlreq
 ```
 
-`jlreq` の最低サポートRustは1.88です（`jlreq-core` は1.85）。
-クレートにフォントは同梱されません。
-レイアウトはフォントの「バイト列」を受け取るので、
-[Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) などを用意してください。
-OSフォント探索を使う場合だけ `cargo add jlreq --features system-fonts` を指定します。
+OSからフォントを探す場合は`system-fonts`を有効にします。
+
+```sh
+cargo add --path ../jlreq/crates/jlreq --features system-fonts
+```
+
+`jlreq`はRust 1.88以降、`jlreq-core`と`jlreq-conformance`はRust 1.85以降で使えます。
+各クレートはフォントを含みません。
+実行例には[Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP)などのフォントファイルのパスを第1引数に渡します。
+`just examples`は文書の用例をコンパイルし、実行対象の用例にテスト用フォントを渡します。
 
 ## 最短の利用手順
 
@@ -67,33 +78,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-完成したレイアウトは、参照する `FontResource` をすべて所有します。
-ただし、未使用の登録フォントは保持しないため、IDは `0, 1, 2, ...` と連続するとは限りません。
-`layout.font(glyph.font_id())` で検索し、`layout.fonts()[id]` のようなインデックスアクセスは行わないでください。
-別の `FontLibrary` で発行されたIDは、たとえ値が範囲内でも `None` になります（取り違えは無音で誤フォントを返す代わりに検出されます）。
+`TextLayout`はグリフが参照する`FontResource`だけを保持します。
+フォントIDは連番とは限りません。
+`layout.font(glyph.font_id())`でフォントを取得します。
+別の`FontLibrary`が発行したIDを渡すと、`layout.font`は`None`を返します。
 
 ## 座標系
 
-物理座標は画面の座標です。
-**+xが右、+yが下**で、原点はレイアウトごとに一つ、最初の行の先頭にあります。
-行に沿う軸をinline軸、行から行へ進む軸をblock軸と呼び、どちらが画面のどの軸になるかは書字方向で決まります。
+物理座標の原点は最初の行の先頭です。
+画面の右向きがx軸の正方向、下向きがy軸の正方向です。
+行に沿う向きをインライン軸、行から行へ進む向きをブロック軸と呼びます。
 
-| | `HorizontalTb` | `VerticalRl` |
-| --- | --- | --- |
-| inline軸（行に沿う） | +x | +y |
-| block軸（行から行へ） | +y | **−x** |
+`HorizontalTb`では文字が右へ進み、行が下へ進みます。
+`VerticalRl`では文字が下へ進み、列が左へ進みます。
+後の列ほど`x`は小さくなります。
 
-`VerticalRl` のblock軸だけが画面の軸を逆向きに進みます。
-後の行ほど `x` が小さくなります。
-
-`GlyphPlacement::origin` はそのセルの **inline始端・block終端** の角です。
-横組なら左辺と **下辺**、縦組なら**右辺**と上辺になります。
-`draw_origin` はそこにシェーパーのオフセットを足した点です。
-
-**どちらもベースラインではありません。
-** アウトラインをそのまま置くと、block方向に descent一つぶんずれます。
-日本語フォントなら概ね1em の1割で、ヒンティングの誤差に見える程度に小さく、下線をすべてずらす程度には大きい量です。
-`FontMetrics::descent` はem比の負値なので、それがそのまま補正になります。
+`GlyphPlacement::origin`は横組でセルの左下、縦組でセルの右上を指します。
+`draw_origin`は`origin`にシェーピング時のオフセットを加えた点です。
+横組のベースラインを求めるには、セル下辺の座標に`FontMetrics::descent`と文字サイズの積を加えます。
+`descent`はemに対する負の比率です。
 
 <!-- jlreq-example: baseline -->
 ```rust
@@ -125,45 +128,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-セルのadvanceは、隣のセルまでの距離とは別の数です。
-組版が境界に配分した四分アキは両側の advanceに分けて計上され、縦中横の2文字は同じinline座標を共有します。
-advanceを足し合わせて位置を求めると、前者は同じアキを二度置き、後者は与えられていない1emを使います。
-詳細は [`docs/design/geometry.md`](design/geometry.md) にあります。
+セルの送り幅と隣のセルまでの距離は一致するとは限りません。
+例えば、縦中横の2文字はインライン軸上で同じ位置を占めます。
+四分アキの配分と縦中横の配置は[座標の仕様](design/geometry.md)で確認できます。
 
-`jlreq::verify::inspect` はこの契約に対して任意のレイアウトを検査し、panicではなく型付きの違反リストを返します。
-テストからも、fuzzターゲットからも、エディタからも同じ問いを立てられます。
-[`render_svg`](../crates/jlreq/examples/render_svg.rs) の例は、セルを描いたうえで上の式が導くベースラインに実際の文字を置くので、読み違いが議論ではなく見た目で分かります。
+`jlreq::verify::inspect`は組版結果を検査し、違反を型付きのレポートで返します。
+テスト、fuzz target、エディターから呼び出せます。
+[`render_svg`](../crates/jlreq/examples/render_svg.rs)は、セルの境界を描き、ベースラインに文字を配置します。
 
-## 描画契約
+### 描画に使う値
 
-レンダラーは、各グリフについて次の情報をそのまま利用できます。
+レンダラーは`draw_origin`を起点に、`font_size`と`variations`に従って字形を描きます。
+`font_size_26_6()`はブロック軸方向の文字サイズを`BlockExtent`で返します。
+`glyph.font_size_26_6().units()`は文字サイズを64倍した整数を返します。
+`FontResource::synthesis`は合成した太さと傾きを示します。
+合成を適用した後、`transform`で縦書きの回転や縦中横の座標変換を適用します。
 
-- `draw_origin`: シェーパーのオフセットを反映済みの物理描画原点（ベースラインではありません。
-  上の「座標系」を参照）
-- `font_size` / `font_size_26_6`: シェーピングに用いた実効文字サイズ
-- `variations`: グローバル値、システムフォント既定値、span値をタグ単位で統合した軸
-- `FontResource::synthesis`: 可変軸では表せない合成太字と傾斜
-- `FontResource::metrics`: em比のascent/descent/x-height/cap height/下線位置と太さ。
-  下線・取り消し線・ベースライン合わせに使い、実効サイズを掛けてレイアウト単位へ換算します
-- `transform`: 縦書き回転または縦中横の局所変換
+`FontResource::metrics`はアセント、ディセント、小文字の高さ（`x_height()`）、大文字の高さ、下線の位置と太さをemに対する比率で表します。
+実効文字サイズを掛けると組版の単位に換算できます。
 
-同じrunのグリフは実効軸の配列を共有します。
-軸値は公開境界で26.6固定小数へ量子化され、同じ固定小数値は `Eq` と `Hash` でも同一です。
-OpenTypeタグは4バイトの `0x20..=0x7e` で、空白は末尾のパディングにだけ使えます。
+同じ連なりのグリフは軸値の配列を共有します。
+グローバルな設定、システムフォントの既定値、範囲別の設定の順に同じタグの値を上書きします。
+`Eq`と`Hash`は26.6固定小数点数に変換した軸値を使います。
+OpenTypeタグは`0x20..=0x7e`の4バイトで、空白は末尾の埋め合わせだけに使えます。
 
-## セル境界とインク境界
+### セル境界とインク境界
 
-`GlyphPlacement::cell_bounds`、`TextLine::bounds`、`TextLayout::bounds` は、組版セルの物理境界です。
-空白のadvance、ルビなどの注釈セル、空行のblock extentを含みます。
-これは字形アウトラインのインク境界ではありません。
-クリッピング、衝突判定、装飾線をインクに合わせる場合は、選択したface、サイズ、軸、合成状態からレンダラー側でアウトライン境界を取得してください。
+`GlyphPlacement::cell_bounds`、`TextLine::bounds`、`TextLayout::bounds`は組版セルの物理境界を表します。
+空白の送り幅、ルビなどの注釈セル、空行のブロック軸方向の寸法も含みます。
+字形に合わせてクリッピングや衝突判定を行う場合は、選んだ書体、文字サイズ、軸値、合成状態からレンダラーで輪郭の境界を求めます。
 
-## 組版ポリシー（Style）
+## 組版方針
 
-JLReq 2020 が選択肢として示すすべての項目 — 禁則の厳しさ、ぶら下げ、ルビのはみ出し、詰め伸ばしの優先順など — は、型付きの `Style` 1値にまとまっています。
-`Style::jlreq_2020()`（既定）のほか、`book_2020()`、`magazine_2020()`、
-`newspaper_2020()`、`jis_reading_2020()` の公開プロファイルがあり、
-`StyleBuilder` で個別の選択だけを上書きできます。
+`Style`は禁則の強さ、ぶら下げ、ルビのはみ出し、詰め伸ばしの優先順などを指定します。
+既定値は`Style::jlreq_2020()`です。
+用途に応じて`book_2020()`、`magazine_2020()`、`newspaper_2020()`、`jis_reading_2020()`も選べます。
+`StyleBuilder`を使うと項目ごとに設定を上書きできます。
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, Style};
@@ -183,24 +183,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## span、縦書き、9つの行内構造
+## フォント、フォールバック、縦書き、双方向テキスト
 
-`DocumentBuilder` はUTF-8バイト範囲に `SpanStyle` を設定し、明示改行（必須・任意・禁止）、9つのJLReq構造を型付きで受け付けます。
-ルビ・圏点・合印・添え字の注釈文字列は自動でシェーピングされます。
-振分けは範囲内のクラスタを自動で均等割りするので、
-分割位置を自分で決めたいときだけ `mandatory_break` を範囲内に置きます。
+`FontLibrary::register_font`はフォントの`name`テーブルから書体名を読み取ります。
+`SpanStyle::with_family`で登録名を指定できます。
+書体名やスタイルを明示する場合は`register_face`を使います。
 
-| 構造 | ビルダーメソッド |
-| --- | --- |
-| モノ／グループ／熟語ルビ | `mono_ruby`, `group_ruby`, `jukugo_ruby`, 明示runの `ruby` |
-| 縦中横 | `tate_chu_yoko` |
-| 圏点 | `emphasis_dots` |
-| 割注 | `warichu` |
-| 振分け | `furiwake` |
-| 字取り | `jidori` |
-| 合印 | `reference_mark` |
-| 添え字 | `script`（上付き・下付きは配置に反映されます） |
-| 数式 | `formula` |
+`set_fallback_order`でフォントの優先順を設定します。
+異体字シーケンスを含む拡張書記素を丸ごと表示できる最初のフォントを使います。
+該当するフォントがなければ、本文の範囲を保持し、主フォントの`.notdef`を置いて`font.missing-glyph`を報告します。
+未登録の書体名を指定すると`font.unknown-family`を報告します。
+
+縦書きのラテン文字の回転や縦中横の位置も物理座標で表します。
+行内の表示順は[Unicode Standard Annex #9](https://www.unicode.org/reports/tr9/tr9-51.html)に従います。
+
+## 型付き文書と9種類の行内構造
+
+`DocumentBuilder`はUTF-8のバイト範囲に`SpanStyle`を設定し、改行する位置、改行できる位置、改行を禁じる位置を指定できます。
+`build`は呼び出した時点の内容を文書にコピーします。
+
+モノルビは`mono_ruby`、熟語ルビは`jukugo_ruby`、グループルビは`group_ruby`で指定します。
+親文字と読みの対応を明示する場合は`ruby`を使います。
+`mono_ruby`と`jukugo_ruby`には親文字の書記素ごとに読みを渡します。
+
+縦中横は`tate_chu_yoko`、圏点は`emphasis_dots`、割注は`warichu`、振分けは`furiwake`で指定します。
+振分けは範囲内のクラスタを均等に配分します。
+分割位置を指定する場合は範囲内に`mandatory_break`を置きます。
+
+字取りは`jidori`、合印は`reference_mark`、添え字は`script`、数式は`formula`で指定します。
+`jlreq`はルビ、圏点、合印、添え字の注釈文字列もシェーピングします。
 
 ```rust no_run
 use jlreq::{
@@ -229,15 +240,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`SpanStyle` は書体（family）、サイズ、言語、OpenType機能・可変軸に加えて、意味役割（`TextRole`: 小数点、位取り、文中・文末の区切り約物など。
-`Plain` は推論自体を止めます）と仮想ボディ（`MetricsFrame`: 全角・プロポーショナル・半角。
-既定のヒューリスティクスが判定しない文字種の逃げ道です）を指定できます。
+`SpanStyle`で書体、文字サイズ、言語、OpenTypeの機能、可変軸を指定できます。
+`TextRole`で小数点、位取り、文中や文末の区切り約物などの役割を指定します。
+`Plain`を選ぶと役割を推測しません。
+`MetricsFrame`で仮想ボディを全角、プロポーショナル、半角から選べます。
 
-## 段落スタイル（字下げ・版面・そろえ・widow）
+### 段落の設定
 
-`ParagraphStyle` は、範囲が完全に含む各段落へ、版面（行長）、そろえ、組版ポリシー、
-字下げ、段落末の孤立行（widow）方針、タブストップを個別に上書きします。
-文書全体の既定値は `LayoutOptions` 側の `with_first_line_indent` / `with_widow` / `with_tab_stops` です。
+段落全体が指定範囲に収まる場合だけ、`ParagraphStyle`を適用します。
+行長、そろえ、組版方針、字下げ、段落末の孤立行の扱い、タブの停止位置を変更できます。
+文書全体の既定値は`LayoutOptions`の`with_first_line_indent`、`with_widow`、`with_tab_stops`で指定します。
 
 ```rust no_run
 use jlreq::{
@@ -282,10 +294,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## タブ組（小数点そろえを含む）
+### タブ組
 
-`with_tab_width` の等間隔ラダーに加えて、`TabStop` で明示位置と4種のそろえ（開始・中央・終了・指定文字＝小数点そろえ）を指定できます。
-単位は他の長さと同じ量子化済み `f32` です。
+`with_tab_width`でタブの間隔を一定にできます。
+`TabStop`では停止位置と、開始、中央、終了、指定文字のいずれかのそろえ方を指定します。
+小数点でそろえるには指定文字に小数点を選びます。
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, TabAlignment, TabStop};
@@ -309,29 +322,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## フォント登録とフォールバック
+### キャレットと選択範囲
 
-`register_font` はフォント自身の `name` テーブルから書体名を導出するので、そのまま `SpanStyle::with_family` の対象になります。
-明示のメタデータが必要なときは `register_face` を使ってください。
-primaryは `.notdef` の供給元になり、
-`set_fallback_order` で優先順を固定できます。
-拡張書記素（異体字シーケンスを含む）を丸ごとカバーする最初のフォントが選ばれ、どれも覆えない場合は範囲を保持したまま primaryの `.notdef` が出力され、`font.missing-glyph` が診断として報告されます。
-どのフォントも名乗らない書体を要求したspanには `font.unknown-family` が報告されます。
+`hit_test`は指定した点に最も近いキャレットの位置を`HitTest`で返します。
+`caret_rect`には`hit.byte_offset()`と`hit.affinity()`を渡します。
+`Affinity`は折り返し、改行、双方向テキストの境界でキャレットを置く側を決めます。
 
-## 編集UI（キャレット・選択・単語）
+`next_visual_caret`と`prev_visual_caret`は表示順にキャレットを移します。
+`caret_previous_line`と`caret_next_line`はインライン軸上の位置を保ちながら隣の行や列へ移します。
+`next_grapheme_boundary`と`prev_grapheme_boundary`は結合文字や絵文字の途中で分割しないように書記素の境界を返します。
 
-`hit_test` は `(byte_offset, affinity)` を返します。
-caretを戻すときは両方を `caret_rect` に渡してください。
-`Affinity` を省くと、折返し位置、改行、bidi境界のどちら側かを一意に決められません。
-レイアウトはエディタ操作一式も備えます。
+`word_range_at`は単語、`sentence_range_at`は文の範囲を返します。
+日本語の単語の境界は辞書を使って求めます。
+`GlyphPlacement::construct`が返す序数を`Document::construct`に渡すと、ルビなどの構造全体を取得できます。
 
-- `next_visual_caret` / `prev_visual_caret`: 見た目の並び順で1つ進む・戻る（bidiでも視覚順、行末では次の行へ続きます）
-- `caret_previous_line` / `caret_next_line`: インライン位置を保ったまま隣の行へ（縦書きでは隣の列に相当します）
-- `next_grapheme_boundary` / `prev_grapheme_boundary`: 結合文字や絵文字を壊さないカーソル単位
-- `word_range_at` / `sentence_range_at`: 辞書ベースの分かち書きで、日本語のダブルクリック選択がそのまま動きます
-- `GlyphPlacement::construct`: グリフが属する構造の序数。
-  `Document::construct` と突き合わせれば「ルビごと選択」が1回の照会で書けます
-- `selection_rects` は視覚順で連続する選択runごとの矩形（bidiの未選択領域を覆わない厳密形）、`selection_rects_filled` は行末まで塗るエディタ向けの形です
+`selection_rects`は表示順で連続する選択範囲ごとに矩形を返します。
+`selection_rects_filled`は行末まで塗る場合に使います。
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent};
@@ -356,15 +362,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## エラーと診断
+### エラーと診断
 
-不正な入力や資源上限は部分結果なしの `LayoutError` になり、`code()`（安定した機械可読コード）、`message()`（安定した一文の説明）、`range()`（責任範囲）を持ちます。
-完全なレイアウトと両立する事象 — グリフ欠落、行あふれ、widow、未知の書体名 — は `TextLayout::diagnostics` に載ります。
-コードの一覧は [`error-codes.md`](error-codes.md) に固定されています。
+入力に誤りがある場合や資源の上限に達した場合は、`LayoutError`を返し、組版結果の一部が残ることはありません。
+`code()`はエラーの識別子を返します。
+`message()`は説明を、`range()`は原因となるバイト範囲を返します。
+説明がなければ`message()`が、範囲がなければ`range()`が`None`を返します。
+グリフの欠落、行のあふれ、段落末の孤立行、未知の書体名は`TextLayout::diagnostics`で確認できます。
 
-[`LayoutError::CoreComposition`](error-codes.md#composition-errors) · [`Diagnostic::message()`](error-codes.md#layout-diagnostics) · [`diagnostics.rs`](../crates/jlreq/examples/diagnostics.rs)
+[エラーコード一覧](error-codes.md)は、[組版エラー](error-codes.md#composition-errors)と[組版結果に伴う診断](error-codes.md#layout-diagnostics)を区別します。
+[`diagnostics.rs`](../crates/jlreq/examples/diagnostics.rs)に診断を読む例があります。
 
-## ページ・段組に流し込む（block軸の分割）
+## ページの組版
+
+`LayoutOptions::for_pages`に`PageFormat`を渡すと、行と段の分割を同時に決められます。
+ページごとの結果は`pages()`、見開きごとの結果は`spreads()`で取得します。
+連続した本文を後からページや段に分ける場合は`TextLayout::flow`を使います。
 
 ```rust,no_run
 # use std::error::Error;
@@ -390,24 +403,21 @@ for region in layout.flow(&plan)?.regions() {
 # }
 ```
 
-**「詰めるだけ」との違い。
-** 入らなくなるまで詰めるのは走査であって、走査では何も買えません。
-区画末に残された段落の頭（orphan）と、次の区画頭に取り残された段落の尾（widow）は、**その前の区画をあえて短く**することでしか避けられず、それは全体を見た探索です。
-`flow` は inline 軸の行分割と同じ形の最短経路探索でそれを行います。
+`flow`は区画の境界を最短経路探索で決めます。
+例えば、段落の最後の1行だけが後続の区画に残る場合は、手前の区画を短くすると孤立行を避けられます。
 
-改ページ・改段は `flow_breaking_before` で呼び出し側が指定します。
-区画数を `count` で打ち切ると、入らなかった行は黙って落ちるのではなく `layout.regions-exhausted` として報告され、`Flow::placed` がどこまで置けたかを返します。
-1行より低い区画も行は必ず置かれ（ADR 0010）、`layout.region-overfull` が出ます。
-`LayoutOptions::for_pages` で組んだレイアウトは、行を各ページへ割り当て済みです。
-`flow` は、ページを持つレイアウトを `option.page-format` で拒否します。
+`flow_breaking_before`で改ページや改段の位置を指定します。
+`count`で指定した区画数に本文が収まらなければ、`layout.regions-exhausted`を報告します。
+配置できた範囲は`Flow::placed`で確認できます。
+区画が1行よりも小さい場合も1行を配置し、`layout.region-overfull`を報告します。
 
-[`LayoutOptions::for_pages`](guide.md#compose-pages) · [`TextLayout::flow`](adr/0034-the-block-axis-is-a-search-with-no-specification.md)
+[`LayoutOptions::for_pages`](guide.md#compose-pages)を使うと、組版時に各行がページに割り当てられます。
+割り当て後に[`TextLayout::flow`](adr/0034-the-block-axis-is-a-search-with-no-specification.md)や`flow_breaking_before`を呼び出すと、`option.page-format`を返します。
 
-## そのレイアウトを1ファイルで渡す（再現バンドル）
+### 組版条件の保存と再現
 
-組版結果に納得がいかないとき、条件を文章で書き写すのではなく**そのまま渡せます**。
-`jlreq::replay::write` は `Document`・`LayoutOptions`・登録済み書体の**同一性**を `jlreq.replay/1` という1つのテキストファイルにまとめ、`jlreq::replay::read` が読み戻し、
-`Bundle::replay` が同じレイアウトをもう一度組みます。
+`jlreq::replay::write`は`Document`、`LayoutOptions`、登録した書体の識別情報を`jlreq.replay/1`形式のテキストにまとめます。
+`jlreq::replay::read`で読み戻し、`Bundle::replay`で組版を再実行できます。
 
 ```rust,no_run
 # use std::error::Error;
@@ -433,16 +443,11 @@ let layout = read.replay(&fonts)?;
 # }
 ```
 
-### 最小の再現まで縮める
+### 再現に必要な入力の絞り込み
 
-バンドルは**再現可能**にはしますが、**小さく**はしません。
-Issue に付いてくるのは1章分で、
-おかしいのはその中の1文、スタイルは40項目のうち2つだけが効いている、という状態です。
-
-`cargo fuzz tmin` はバイト列を縮めるので、構造を持つ文書には向きません（読めなくなったバンドルは何も語らない）。
-`jlreq::replay::shrink` は**文書として**縮めます — 構造を落とす、
-span を落とす、本文を削って全範囲をずらす、効いていない政策回答を既定値に戻す。
-「まだ興味深いか」は呼び出し側の述語です。
+`jlreq::replay::shrink`は呼び出し側が指定した条件を保ちながら文書を小さくします。
+例えば、行のあふれを調べるには、組版後の診断に`layout.overfull`が残るかを判定します。
+構造や範囲別の設定を除いたり、本文を削ってバイト範囲を調整したり、組版方針を既定値に戻したりして候補を作ります。
 
 ```rust,no_run
 # use std::error::Error;
@@ -466,27 +471,33 @@ std::fs::write("minimal.replay", replay::write(
 # }
 ```
 
-候補はすべて `DocumentBuilder` を通して作るので、ビルダーが拒否する文書は**候補になりません**。
-返ってくるのは必ず、そのまま書き出して渡せるバンドルです。
+候補はすべて`DocumentBuilder`で構築します。
+`DocumentBuilder`が拒否した文書は採用しません。
+絞り込んだ文書も`replay::write`で保存できます。
 
-**フォントのバイト列は入りません。
-** 多くの書体は再配布できず、埋め込んだバンドルはまさに必要なときに渡せなくなるからです。
-Instead, the bundle records face identity, registration order, primary and fallback priority, selected variation axes, and synthetic styling.
-`Bundle::matches_fonts` checks that complete state, including an empty library; `Bundle::mismatched_faces` explains differences against captured faces.
-A different library may still be replayed deliberately, but its output is not claimed to reproduce the captured layout.
+再現用データにはフォントのバイト列を含めません。
+書体の識別情報、登録順、主フォントとフォールバックの優先順、可変軸、合成状態を記録します。
+`Bundle::matches_fonts`は空のフォントライブラリーも含めて登録状態を照合します。
+違いは`Bundle::mismatched_faces`で確認できます。
+別のフォントで再実行した場合は、元の組版結果との一致を保証できません。
 
-`TextLayout` 自体も入りません。
-バンドルが持つもの全部の関数なので、二重に持たせないためです（ADR 0019）。
-幾何量は呼び出し側が渡した小数ではなく、クレートが実際に保持している 26.6 の整数で書かれます。
-丸めた再現は別のレイアウトの再現だからです。
-組版ポリシーは `spec/derived/questions.tsv` が定める問いと答えの名前でそのまま書かれます。
+再現時に`TextLayout`を再計算するため、組版結果の保存は不要です。
+寸法は組版時に使った26.6固定小数点数の整数値で記録します。
+組版方針は`spec/derived/questions.tsv`が定める問いと答えの名前で記録します。
 
-## なぜこうなったかを調べる
+## 低水準の組版
 
-診断は「注目すべきことが起きた」と述べます。
-**なぜそうなったか**は判断トレースが答えます。
-`DocumentTrace` を渡すと、段落の切り出し、書記素からシェーピングrunへのまとめ方、**どの書記素をどの書体が覆ったか（そして何番目の候補だったか）**、
-コアに渡った分割機会の数、そしてコア自身の判断（行分割探索・約物空き・調整ラダー・配置）が、1判断1行で1本の流れに並びます。
+シェーピング済みのクラスタがある場合は`jlreq-core`を直接、または`jlreq::core`を通じて使えます。
+UTF-8のバイト範囲、整数の送り幅、分割候補、行内構造を渡します。
+`jlreq-core`は文字クラスと禁則を考慮し、字間を調整して行分割と配置を決めます。
+外部クレートに依存せず、`no_std + alloc`環境で動作します。
+
+[横組](../crates/jlreq-core/examples/minimal.rs)、[再利用](../crates/jlreq-core/examples/composer.rs)、[縦組](../crates/jlreq-core/examples/core_vertical.rs)の実行例があります。
+
+### 判断を記録する
+
+`DocumentTrace`を渡すと、段落の切り出し、書記素ごとの書体の選択、分割候補の数を記録できます。
+組版時の行分割、約物のアキ、調整の順序、配置も判断ごとに1行ずつ記録できます。
 
 ```rust no_run
 use jlreq::core::trace::Categories as CoreCategories;
@@ -524,25 +535,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`traced` が返す `TracedLayoutEngine` は、`LayoutEngine` と同一の本体を通ります。
-記録は実行時の選択であって 2本目のコード経路ではないので、トレースが説明するのは記録していない呼び出しが行ったことそのものです。
-エラーになった場合もトレースは残ります — 拒否された段落の理由こそ最も必要だからです。
+`traced`が返す`TracedLayoutEngine`と`LayoutEngine`は同じ組版処理を使います。
+エラーが起きた場合も、エラーまでの記録が残ります。
 
-読み方と語彙は [`design/tracing.md`](design/tracing.md)、
-レイアウトが自己整合しているかを機械的に確かめる不変条件ハーネスは [`design/invariants.md`](design/invariants.md)、
-このチャネルを結果や診断と分けた理由は [ADR-0028](adr/0028-the-trace-is-not-a-diagnostic.md) にあります。
-動く例は [`crates/jlreq/examples/explain.rs`](../crates/jlreq/examples/explain.rs) です。
+記録の読み方は[判断の記録](design/tracing.md)、組版結果の整合性は[不変条件の検査](design/invariants.md)に記載しています。
+[ADR-0028](adr/0028-the-trace-is-not-a-diagnostic.md)は記録を組版結果や診断と分けた理由を説明しています。
+実行例は[`explain.rs`](../crates/jlreq/examples/explain.rs)で確認できます。
 
-## 決定論の境界
+### 結果が一致する条件
 
-明示的なフォントbytes、face index、本文、オプションが同じなら、対応OS間で26.6結果は bit単位で同一です。
-`system-fonts` による探索はOSのフォント集合とFontiqueの結果に依存するため、この保証の外です。
-ただし登録時に選ばれたbytes、face index、既定軸、
-合成状態は `FontResource` にコピーされ、その完成レイアウトだけで同じ外観を再現できます。
-キャッシュの有無、`layout` と再利用可能な `LayoutEngine` の違いは結果に影響しません。
+明示したフォントのバイト列、書体のインデックス、本文、設定が同じなら、対応するOS間で26.6固定小数点数の結果がビット単位で一致します。
+`system-fonts`による探索はOSのフォント集合とFontiqueに依存します。
+`FontResource`は登録時のバイト列、書体のインデックス、既定の軸値、合成状態を保持するため、探索を繰り返さずに描画できます。
+キャッシュの有無や`LayoutEngine`の再利用は組版結果に影響しません。
 
-`jlreq-core` は引き続き依存なしの `no_std + alloc` 固定小数組版層です。
-既にシェーピング済みのclusterを持つ実装だけが直接利用し、通常のアプリケーションは高水準の `jlreq` APIを利用してください。
+## 適合性と開発
 
-エラーコードは [`error-codes.md`](error-codes.md)、公開名は [`public-api.toml`](public-api.toml)、設計上の境界は [`design/api-spine.md`](design/api-spine.md) に固定されています。
-実行可能なサンプルは [`crates/jlreq/examples/`](../crates/jlreq/examples/) にあります。
+`jlreq-conformance`はNDJSON形式で要求と応答をやり取りします。
+段落には`jlreq.conformance.paragraph/1`、文書には`jlreq.conformance.document/1`を使います。
+両方式とも仕様の識別子は`jlreq-2020-08-11+unicode-17.0.0`です。
+[通信仕様](design/conformance.md)と[4実装の比較結果](generated/conformance-summary.md)で検査範囲を確認できます。
+JIS X 4051への完全な適合は表明していません。
+
+[座標の回帰テスト](../crates/jlreq/tests/geometry.rs)は[報告済みの入力](https://github.com/34dipity/jlreq/issues/45)と組版エンジンを再利用した場合の結果を検査します。
+ソースのルートで`just check`を実行すると、書式や設計上の制約を検査できます。
+`just test`はワークスペースのテストと文書内のテストを実行します。
+`just examples`は文書の用例を検査します。
+`just package`は3クレートを個別に検査します。
+公開前の受け入れ検査には`just release-check`を使います。
+検査でクレートを公開する操作はありません。
+
+[エラーコード一覧](error-codes.md)、[公開API](public-api.toml)、[APIの設計](design/api-spine.md)に各識別子の意味を記載しています。
+[実行例](../crates/jlreq/examples/)と[英語版のガイド](guide.md)も参照できます。
+
+## ライセンス
+
+[`MIT`](../LICENSE-MIT)または[`Apache-2.0`](../LICENSE-APACHE)を選べます。
+`reuse lint`で著作権とライセンスの表示を検査できます。
