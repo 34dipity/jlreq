@@ -323,14 +323,7 @@ fn build(source: &str) -> io::Result<Vec<String>> {
     engines::selection(&format!("{OUTPUT}/engines.txt"))
 }
 
-fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
-    let [probe, published, arguments @ ..] = arguments else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "usage: census-all PROBE SUMMARY (--build | --engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
-        ));
-    };
-    let output = Path::new(OUTPUT);
+fn reserve(output: &Path) -> io::Result<write::Reservation> {
     let reservation = write::Reservation::acquire(output.join("running"))?;
     let recovery = output.join("recovering");
     if recovery.try_exists()? {
@@ -339,6 +332,18 @@ fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
             recovery.display()
         )));
     }
+    Ok(reservation)
+}
+
+fn run_all(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [probe, published, arguments @ ..] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census-all PROBE SUMMARY (--build | --engines FILE | LABEL=EXECUTABLE LABEL=EXECUTABLE ...)",
+        ));
+    };
+    let output = Path::new(OUTPUT);
+    let reservation = reserve(output)?;
     write::file(&output.join(RUN_REPORT), b"Census incomplete.\n")?;
     write::file(&output.join(SUMMARY), b"")?;
     let source = revision(Path::new("."))?;

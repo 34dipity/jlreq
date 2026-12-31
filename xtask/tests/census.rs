@@ -512,6 +512,39 @@ fn a_second_census_cannot_overwrite_an_active_run() {
 }
 
 #[test]
+fn selected_census_respects_an_interrupted_comparison_and_its_recovery() {
+    let fixture = write::Scratch::empty("selected-recovery").expect("empty fixture");
+    let selected = fixture.path().join("target/census/selected/haskell");
+    let marker = selected.join("running");
+    let recovery = selected.join("recovering");
+    write::directory(&recovery).expect("reserve Haskell for recovery");
+    let run = || {
+        command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+            .current_dir(fixture.path())
+            .args(["census-engine", "haskell", "kind01", "./missing-probe"])
+            .output()
+            .expect("selected census")
+    };
+    let blocked = run();
+    assert_eq!(blocked.status.code(), Some(1));
+    assert!(
+        diagnostic(&blocked)
+            .expect("reason")
+            .contains("target/census/selected/haskell/recovering")
+    );
+    assert!(!marker.try_exists().expect("marker state"));
+    write::file(&marker, b"interrupted").expect("prior run");
+    let occupied = run();
+    assert_eq!(occupied.status.code(), Some(1));
+    assert!(
+        diagnostic(&occupied)
+            .expect("reason")
+            .contains("target/census/selected/haskell/running")
+    );
+    assert_eq!(fs::read(&marker).expect("marker intact"), b"interrupted");
+}
+
+#[test]
 fn a_selected_comparison_requires_two_engines_and_preserves_the_full_capture() {
     let (code, message) = select_one_group().expect("one census group");
     assert_eq!(code, Some(1));

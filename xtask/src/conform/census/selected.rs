@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::{OUTPUT, capture, invalid, kinds};
 use crate::engines::{SAMPLE, commands};
-use crate::{Gate, process, write};
+use crate::{Gate, process};
 
 pub(crate) const GATE: Gate = Gate {
     name: "census-engine",
@@ -26,6 +26,8 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
         ));
     };
     let manifest = commands::named(name)?;
+    let directory = format!("{OUTPUT}/selected/{name}");
+    let lease = super::reserve(Path::new(&directory))?;
     let registry = process::program(Path::new(probe), &[OsStr::new("kinds")])?;
     if !registry.succeeded() {
         return Err(io::Error::other(format!(
@@ -42,8 +44,6 @@ fn run(args: &[String]) -> io::Result<Vec<String>> {
         format!("{}={}", manifest.label, manifest.executable),
     ];
     super::engines::parse(&engines)?;
-    let directory = format!("{OUTPUT}/selected/{name}");
-    let lease = write::Reservation::acquire(Path::new(&directory).join("running"))?;
     let requests = format!("{directory}/{kind}.requests.ndjson");
     let rust = format!("{directory}/{kind}.rust.raw");
     let peer = format!("{directory}/{kind}.{name}.raw");
