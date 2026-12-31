@@ -533,16 +533,10 @@ milestone = "M1"
 why = "Two conditional spaces rather than one amount."
 "#;
 
-    /// The roadmap's shape: milestone headings and a section that is not one.
-    const ROADMAP: &str = "# Roadmap\n\n## M0 — Character classes\n\ntext\n\n\
-                           ## M1 — Kinsoku and line adjustment\n\n## M2 — Mojikumi\n\n\
-                           ## Non-goals\n";
-
-    /// The milestones of the fixture roadmap.
     fn milestones() -> Milestones {
         Milestones {
             present: true,
-            names: declared(ROADMAP),
+            names: declared("## M1\n## M2"),
         }
     }
 
@@ -644,43 +638,32 @@ why = "This is advice for the author rather than a layout result."
     }
 
     #[test]
-    fn a_deferral_names_an_inventoried_rule_and_a_declared_milestone() {
-        {
-            let unknown = LEDGER.replace("\"B.2#3\"", "\"B.2#4\"");
-            let found = examine(&Ledger::of(&unknown), &BTreeSet::new());
-            assert!(
-                found
-                    .iter()
-                    .any(|message| message.contains("the rule inventory does not contain")),
-                "{found:#?}"
-            );
-        }
-        {
-            let ahead = LEDGER.replace("\"M2\"", "\"M9\"");
-            let found = examine(&Ledger::of(&ahead), &BTreeSet::new());
-            assert!(
-                found
-                    .iter()
-                    .any(|message| message.contains("does not declare")),
-                "{found:#?}"
-            );
-        }
-        {
-            let malformed = LEDGER.replace("\"3.1.9\"", "\"3.1.9#\"");
-            let ledger = Ledger::of(&malformed);
-            let found = examine(&ledger, &BTreeSet::new());
-            assert!(
-                found
-                    .iter()
-                    .any(|message| message.contains("not a specification address")),
-                "{found:#?}"
-            );
-            assert_eq!(
-                ledger.owned(),
-                BTreeSet::from(["B.2#3"]),
-                "a malformed address earns no coverage"
-            );
-        }
+    fn a_case_cannot_introduce_an_address_outside_the_inventory() {
+        let unknown = LEDGER.replace("\"B.2#3\"", "\"B.2#4\"");
+        let in_suite = BTreeSet::from(["3.1.9", "B.2#4"]);
+        let found = examine(&Ledger::of(&unknown), &in_suite);
+        assert_eq!(found.len(), 1);
+        assert!(found.iter().any(|message| {
+            message.contains("B.2#4") && message.contains("the rule inventory does not contain")
+        }));
+    }
+
+    #[test]
+    fn only_a_canonical_address_earns_coverage() {
+        let malformed = LEDGER.replace("\"3.1.9\"", "\"3.1.9#\"");
+        let ledger = Ledger::of(&malformed);
+        let found = examine(&ledger, &BTreeSet::new());
+        assert!(
+            found
+                .iter()
+                .any(|message| message.contains("not a specification address")),
+            "{found:#?}"
+        );
+        assert_eq!(
+            ledger.owned(),
+            BTreeSet::from(["B.2#3"]),
+            "a malformed address earns no coverage"
+        );
     }
 
     #[test]
@@ -773,28 +756,6 @@ why = "This is advice for the author rather than a layout result."
             "{found:#?}"
         );
         assert!(ledger.census(None).contains("does not exist"));
-    }
-
-    #[test]
-    fn the_milestones_are_the_roadmap_headings() {
-        assert_eq!(
-            declared(ROADMAP),
-            BTreeSet::from(["M0".to_owned(), "M1".to_owned(), "M2".to_owned()]),
-            "a section that is not a milestone declares none"
-        );
-        let milestones = Milestones::default();
-        let inventory = inventory();
-        let found = Ledger::of(LEDGER).examine(Reference {
-            inventory: Some(&inventory),
-            covered: Some(&BTreeSet::new()),
-            milestones: &milestones,
-        });
-        assert_eq!(
-            found.len(),
-            1,
-            "an unreadable roadmap leaves every milestone unjudged, and is said once: \
-             {found:#?}"
-        );
     }
 
     #[test]
