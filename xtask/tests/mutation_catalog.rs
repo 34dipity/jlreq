@@ -47,3 +47,70 @@ fn a_full_run_needs_candidates_for_the_selected_package() {
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert!(error.to_string().contains("catalog-v1.json"));
 }
+
+fn commands(recipe: &[&str]) -> String {
+    let output = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args(["--color", "never", "--dry-run"])
+        .args(recipe)
+        .output()
+        .expect("plan the mutation check");
+    let plan = String::from_utf8(output.stderr).expect("recipe commands");
+    assert!(output.status.success(), "{plan}");
+    plan
+}
+
+#[test]
+fn only_full_runs_check_their_own_catalog_with_the_pinned_tools() {
+    let setup = commands(&["mutation-setup"]);
+    assert!(setup.contains(
+        "rustup toolchain install 1.99.1 --profile minimal --component llvm-tools-preview"
+    ));
+    assert!(setup.contains("rustup run 1.99.1 cargo fetch --locked"));
+    let runner = "rustup run 1.99.1 rust-mutants run --package 'jlreq-core'";
+    let full = commands(&["_mutants", "jlreq-core", "3/4", "ci-3of4"]);
+    let local = commands(&["_mutants", "jlreq-core"]);
+    for plan in [&full, &local] {
+        let mut lines = plan.lines();
+        let run = lines.next().expect("start the runner");
+        assert!(run.contains(runner));
+        assert!(run.contains("--cfg jlreq_lean_vectors"));
+        let id = run
+            .split_once("--run-id '")
+            .and_then(|(_, suffix)| suffix.strip_suffix('\''))
+            .expect("run ID");
+        assert!(!id.is_empty());
+        let check = lines.next().expect("check the catalog");
+        let path = format!("mutation-catalog 'jlreq-core' 'reports/mutation/{id}/catalog-v1.json'");
+        assert!(check.ends_with(&path), "{check}");
+        assert_eq!(lines.next(), None);
+    }
+    assert!(full.contains("--shard '3/4' --run-id 'ci-3of4'"));
+    assert!(!local.contains("--shard"));
+    let smoke = commands(&["_mutants-smoke", "jlreq-core", "main"]);
+    assert!(smoke.contains(runner));
+    assert!(smoke.contains("--changed-from 'main'"));
+    assert!(!smoke.contains("mutation-catalog"));
+    #[cfg(unix)]
+    check_failure_status();
+}
+
+#[cfg(unix)]
+fn check_failure_status() {
+    let script = r#"case "$0" in
+    *"rust-mutants run "*) exit 0 ;;
+    *"mutation-catalog "*) exit 42 ;;
+    *) exit 43 ;;
+esac"#;
+    let result = xtask::command(std::ffi::OsStr::new("just"), &[])
+        .args([
+            "--shell",
+            "sh",
+            "--shell-arg=-c",
+            "--shell-arg",
+            script,
+            "_mutants",
+            "jlreq",
+        ])
+        .output();
+    assert!(result.is_ok_and(|run| run.status.code() == Some(42)));
+}

@@ -12,6 +12,8 @@ core_crates := "-p jlreq-core"
 
 nightly := "nightly-2026-10-01"
 
+mutation_toolchain := "1.99.1"
+
 # A developer must be able to inspect an archive before committing; CI packages a clean
 # checkout and therefore deliberately omits Cargo's dirty-tree escape hatch.
 package_dirty := if env_var_or_default("CI", "") == "true" { "" } else { "--allow-dirty" }
@@ -668,15 +670,17 @@ _mutation-install:
 
 [private]
 mutation-setup: _mutation-install
-    cargo fetch --locked
+    rustup toolchain install {{ mutation_toolchain }} --profile minimal --component llvm-tools-preview --no-self-update
+    rustup run {{ mutation_toolchain }} cargo fetch --locked
 
 [private]
-_mutants package shard="" run="":
-    RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" rust-mutants run --package {{ quote(package) }} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }} {{ if run == "" { "" } else { "--run-id " + quote(run) } }}
+_mutants package shard="" run=uuid():
+    RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" rustup run {{ mutation_toolchain }} rust-mutants run --package {{ quote(package) }} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }} --run-id {{ quote(run) }}
+    cargo run --quiet --locked -p xtask -- mutation-catalog {{ quote(package) }} {{ quote("reports/mutation" / run / "catalog-v1.json") }}
 
 [private]
 _mutants-smoke package base shard="" run="":
-    RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" rust-mutants run --package {{ quote(package) }} --changed-from {{ quote(base) }} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }} {{ if run == "" { "" } else { "--run-id " + quote(run) } }}
+    RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" rustup run {{ mutation_toolchain }} rust-mutants run --package {{ quote(package) }} --changed-from {{ quote(base) }} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }} {{ if run == "" { "" } else { "--run-id " + quote(run) } }}
 
 [private]
 mutants:
