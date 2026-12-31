@@ -93,9 +93,14 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
         if !HEADINGS.iter().any(|(key, _)| *key == status) {
             return Err(invalid(name, "unknown status"));
         }
-        if status == "superseded" {
-            successors.insert(name.as_str(), successor(name, body)?);
-        }
+        let note = if status == "superseded" {
+            let target = successor(name, body)?;
+            let link = format!(" · [Successor]({target})");
+            successors.insert(name.as_str(), target);
+            link
+        } else {
+            String::new()
+        };
         let title = body
             .lines()
             .find_map(|line| line.strip_prefix("# "))
@@ -109,7 +114,7 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
         let label = date.unwrap_or("date unrecorded");
         writeln!(
             sections.entry(status).or_default(),
-            "\n[{title}]({name}) · {label}."
+            "\n[{title}]({name}) · {label}{note}."
         )
         .map_err(io::Error::other)?;
     }
@@ -183,7 +188,9 @@ mod tests {
         };
         let result = index(link, successor).expect("both records");
         assert!(result.contains("## Accepted\n\n[Current](current.md) · 2026-01-02."));
-        assert!(result.contains("## Superseded\n\n[Earlier](before.md) · date unrecorded."));
+        assert!(result.contains(
+            "## Superseded\n\n[Earlier](before.md) · date unrecorded · [Successor](current.md)."
+        ));
         for ending in [
             "",
             "See [Current](current.md) for another choice.",
