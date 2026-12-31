@@ -54,9 +54,6 @@ pub(crate) const LEDGER: &str = "docs/conformance-deferrals.toml";
 /// The document that declares what the milestones are, relative to the workspace root.
 pub(crate) const ROADMAP: &str = "ROADMAP.md";
 
-/// The table that says a later milestone will cover a rule.
-const TABLE: &str = "deferred";
-
 /// The table that says a milestone already has.
 const OWNED: &str = "owned";
 
@@ -66,8 +63,8 @@ const EDITORIAL: &str = "editorial";
 /// A statement whose required distinction is absent from the black-box input or output.
 const NON_OBSERVABLE: &str = "non-observable";
 
-/// The four states the ledger can record, and no others.
-const TABLES: [&str; 4] = [TABLE, OWNED, EDITORIAL, NON_OBSERVABLE];
+/// The three states the ledger can record, and no others.
+const TABLES: [&str; 3] = [OWNED, EDITORIAL, NON_OBSERVABLE];
 
 /// The three keys a scheduled or owned rule carries.
 const SCHEDULE_KEYS: [&str; 3] = ["rule", "milestone", "why"];
@@ -188,14 +185,11 @@ impl Ledger {
         }
     }
 
-    /// The rules the ledger defers, as far as an entry names one at all.
-    ///
-    /// An entry whose address is not in the grammar defers nothing, because it names no rule to defer; every other entry does, whether or not the cross-file checks below find something to say about it.
-    /// Those findings are reported once, by the gate that owns this file, rather than turning into a second and misleading "uncovered" for the same rule.
-    pub(crate) fn rules(&self) -> BTreeSet<&str> {
+    /// Collect the valid addresses across all categories.
+    fn rules(&self) -> BTreeSet<&str> {
         self.entries
             .iter()
-            .filter(|entry| entry.table == TABLE && is_address(&entry.rule))
+            .filter(|entry| is_address(&entry.rule))
             .map(|entry| entry.rule.as_str())
             .collect()
     }
@@ -236,7 +230,7 @@ impl Ledger {
         let scheduled = self
             .entries
             .iter()
-            .filter(|entry| matches!(entry.table, TABLE | OWNED))
+            .filter(|entry| entry.table == OWNED)
             .count();
         if !reference.milestones.present && scheduled != 0 {
             found.push(format!(
@@ -284,7 +278,7 @@ impl Ledger {
         let count = |table| {
             self.entries
                 .iter()
-                .filter(|entry| entry.table == table)
+                .filter(|entry| entry.table == table && is_address(&entry.rule))
                 .count()
         };
         let total = inventory.map_or_else(String::new, |rules| {
@@ -292,7 +286,7 @@ impl Ledger {
         });
         format!(
             "{LEDGER} records {}{total} ({} owned, {} editorial, {} non-observable)",
-            self.entries.len(),
+            self.rules().len(),
             count(OWNED),
             count(EDITORIAL),
             count(NON_OBSERVABLE)
@@ -325,7 +319,7 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
              contain; a deferral of a rule that does not exist defers nothing (ADR 0013)"
         ));
     }
-    if matches!(*table, TABLE | OWNED)
+    if *table == OWNED
         && reference.milestones.present
         && !reference.milestones.names.contains(milestone)
     {
@@ -337,13 +331,6 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
     let Some(covered) = reference.covered else {
         return found;
     };
-    if *table == TABLE && covered.contains(rule.as_str()) {
-        found.push(format!(
-            "{LEDGER}:{line}: defers rule `{rule}` to `{milestone}`, and a conformance case \
-             already covers it; the deferral has gone stale and deleting it is what says the \
-             rule now has a case (ADR 0013)"
-        ));
-    }
     if matches!(*table, EDITORIAL | NON_OBSERVABLE) && covered.contains(rule.as_str()) {
         found.push(format!(
             "{LEDGER}:{line}: classifies rule `{rule}` under `[[{table}]]`, but a \
@@ -354,8 +341,7 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
     if *table == OWNED && !covered.contains(rule.as_str()) {
         found.push(format!(
             "{LEDGER}:{line}: records rule `{rule}` as one `{milestone}` covers, and no \
-             conformance case names it; a rule a milestone owns is covered by a case of that \
-             milestone, and moving it to a `[[{TABLE}]]` table is not what closes it (ADR 0013)"
+             conformance case names it (ADR 0013)"
         ));
     }
     found
@@ -415,7 +401,7 @@ fn open(content: &str, line: usize, problems: &mut Vec<String>) -> Option<Draft>
     }
     problems.push(format!(
         "{LEDGER}:{line}: `{content}` is not a table this file has; the schema is \
-         `[[{TABLE}]]`, `[[{OWNED}]]`, `[[{EDITORIAL}]]`, `[[{NON_OBSERVABLE}]]` and \
+         `[[{OWNED}]]`, `[[{EDITORIAL}]]`, `[[{NON_OBSERVABLE}]]` and \
          nothing else"
     ));
     None
@@ -459,7 +445,8 @@ fn read_key(content: &str, line: usize, draft: Option<&mut Draft>, problems: &mu
         .is_some()
     {
         problems.push(format!(
-            "{LEDGER}:{line}: `{key}` is written twice in one `[[{TABLE}]]` table"
+            "{LEDGER}:{line}: `{key}` is written twice in one `[[{}]]` table",
+            draft.table
         ));
     }
 }
@@ -532,15 +519,15 @@ mod tests {
     use super::{Ledger, Milestones, Reference, declared, is_address, parse};
     use crate::shared;
 
-    /// A well-formed ledger deferring two rules to two milestones.
+    /// A ledger with two rules covered by cases.
     const LEDGER: &str = r#"
-# A comment, and a `[[deferred]]` inside it is prose.
-[[deferred]]
+# A comment, and a `[[owned]]` inside it is prose.
+[[owned]]
 rule = "3.1.9"
 milestone = "M2"
 why = "The amount at the line end is another rule's answer."
 
-[[deferred]]
+[[owned]]
 rule = "B.2#3"
 milestone = "M1"
 why = "Two conditional spaces rather than one amount."
@@ -598,25 +585,22 @@ why = "See the advice in spec/snapshot/index.html."
     }
 
     #[test]
-    fn a_well_formed_ledger_defers_what_it_names() {
+    fn a_well_formed_ledger_recognizes_each_covered_rule() {
         let ledger = Ledger::of(LEDGER);
-        let found = examine(&ledger, &BTreeSet::new());
+        let covered = BTreeSet::from(["3.1.9", "B.2#3"]);
+        let found = examine(&ledger, &covered);
         assert!(found.is_empty(), "{found:#?}");
-        assert_eq!(ledger.rules(), BTreeSet::from(["3.1.9", "B.2#3"]));
-        let census = ledger.census(Some(&inventory()));
-        assert!(census.contains("0 owned, 0 editorial, 0 non-observable"));
+        assert_eq!(ledger.owned(), covered);
+        assert_eq!(ledger.rules(), covered);
     }
 
     #[test]
-    fn a_deferred_rule_that_has_a_case_is_stale() {
-        let covered = BTreeSet::from(["3.1.9"]);
-        let found = examine(&Ledger::of(LEDGER), &covered);
+    fn obsolete_schedule_entries_are_rejected() {
+        let (_, problems) = parse(&LEDGER.replace("[[owned]]", "[[deferred]]"));
         assert!(
-            found
+            problems
                 .iter()
-                .any(|message| message.contains("already covers it")),
-            "a deferral the suite has answered is a violation rather than a duplicate: \
-             {found:#?}"
+                .any(|message| message.contains("is not a table"))
         );
     }
 
@@ -630,10 +614,6 @@ why = "The Note in spec/snapshot/index.html leaves the result implementation-def
         let ledger = Ledger::of(source);
         let found = examine(&ledger, &BTreeSet::new());
         assert!(found.is_empty(), "{found:#?}");
-        assert!(
-            ledger.rules().is_empty(),
-            "classification is not implementation debt"
-        );
         assert_eq!(ledger.classified(), BTreeSet::from(["3.1.9"]));
         let census = ledger.census(Some(&inventory()));
         assert!(census.contains("1 non-observable"), "{census}");
@@ -696,9 +676,9 @@ why = "This is advice for the author rather than a layout result."
                 "{found:#?}"
             );
             assert_eq!(
-                ledger.rules(),
+                ledger.owned(),
                 BTreeSet::from(["B.2#3"]),
-                "an entry naming no rule defers none"
+                "a malformed address earns no coverage"
             );
         }
     }
@@ -707,31 +687,31 @@ why = "This is advice for the author rather than a layout result."
     fn the_schema_is_the_three_keys_and_nothing_else() {
         let cases = [
             ("rule = \"3.1.9\"\n", "sits outside"),
-            ("[[deferred]]\nrule = \"3.1.9\"\n", "has no"),
+            ("[[owned]]\nrule = \"3.1.9\"\n", "has no"),
             (
                 "[[pending]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\n",
                 "is not a table this file has",
             ),
             (
-                "[[deferred]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\nnote = \"b\"\n",
+                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\nnote = \"b\"\n",
                 "is not a key of",
             ),
             (
-                "[[deferred]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = 3\n",
+                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = 3\n",
                 "not a one-line basic string",
             ),
             (
-                "[[deferred]]\nrule = \"3.1.9\"\nrule = \"B.2#3\"\nmilestone = \"M1\"\nwhy = \"a\"\n",
+                "[[owned]]\nrule = \"3.1.9\"\nrule = \"B.2#3\"\nmilestone = \"M1\"\nwhy = \"a\"\n",
                 "written twice",
             ),
             (
-                "[[deferred]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\n\
-                 [[deferred]]\nrule = \"3.1.9\"\nmilestone = \"M2\"\nwhy = \"b\"\n",
+                "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M1\"\nwhy = \"a\"\n\
+                 [[owned]]\nrule = \"3.1.9\"\nmilestone = \"M2\"\nwhy = \"b\"\n",
                 "is already named",
             ),
             (
                 "[[owned]]\nrule = \"3.1.9\"\nmilestone = \"M0\"\nwhy = \"a\"\n\
-                 [[deferred]]\nrule = \"3.1.9\"\nmilestone = \"M2\"\nwhy = \"b\"\n",
+                 [[editorial]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n",
                 "is already named on line 1, under `[[owned]]`",
             ),
         ];
@@ -745,19 +725,8 @@ why = "This is advice for the author rather than a layout result."
     }
 
     #[test]
-    fn a_rule_a_milestone_owns_is_one_a_case_covers() {
-        let owned = LEDGER.replace(
-            "[[deferred]]\nrule = \"3.1.9\"",
-            "[[owned]]\nrule = \"3.1.9\"",
-        );
-        let ledger = Ledger::of(&owned);
-        assert_eq!(ledger.owned(), BTreeSet::from(["3.1.9"]));
-        assert_eq!(
-            ledger.rules(),
-            BTreeSet::from(["B.2#3"]),
-            "an owned rule is covered rather than deferred, so it is not a third state of \
-             the subtraction"
-        );
+    fn every_owned_rule_needs_a_case() {
+        let ledger = Ledger::of(LEDGER);
         let found = examine(&ledger, &BTreeSet::from(["B.2#3"]));
         assert!(
             found
@@ -765,8 +734,6 @@ why = "This is advice for the author rather than a layout result."
                 .any(|message| message.contains("and no conformance case names it")),
             "{found:#?}"
         );
-        let covered = examine(&ledger, &BTreeSet::from(["3.1.9"]));
-        assert!(covered.is_empty(), "{covered:#?}");
     }
 
     #[test]
@@ -781,10 +748,7 @@ why = "This is advice for the author rather than a layout result."
 
     #[test]
     fn a_ledger_the_caller_has_read_no_cases_against_is_judged_on_its_own_terms() {
-        let ledger = Ledger::of(&LEDGER.replace(
-            "[[deferred]]\nrule = \"3.1.9\"",
-            "[[owned]]\nrule = \"3.1.9\"",
-        ));
+        let ledger = Ledger::of(LEDGER);
         let inventory = inventory();
         let milestones = milestones();
         let found = ledger.examine(Reference {
@@ -850,10 +814,6 @@ why = "This is advice for the author rather than a layout result."
             milestones: &milestones,
         });
         assert!(found.is_empty(), "{found:#?}");
-        assert!(
-            ledger.rules().is_empty(),
-            "all mechanically observable rules are now covered, so no scheduled debt remains"
-        );
         assert!(
             !ledger.owned().is_empty(),
             "the completed ledger keeps its covered-rule obligations"
