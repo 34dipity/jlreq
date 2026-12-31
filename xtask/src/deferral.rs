@@ -223,11 +223,6 @@ impl Ledger {
             .collect()
     }
 
-    /// Rules which legitimately need no case yet: deferred or explicitly classified.
-    pub(crate) fn accounted(&self) -> BTreeSet<&str> {
-        self.rules().union(&self.classified()).copied().collect()
-    }
-
     /// Every way this file can be wrong, in one pass.
     pub(crate) fn examine(&self, reference: Reference<'_>) -> Vec<String> {
         if !self.present {
@@ -656,7 +651,6 @@ why = "The Note in spec/snapshot/index.html leaves the result implementation-def
             "classification is not implementation debt"
         );
         assert_eq!(ledger.classified(), BTreeSet::from(["3.1.9"]));
-        assert_eq!(ledger.accounted(), BTreeSet::from(["3.1.9"]));
         let census = ledger.census(Some(&inventory()));
         assert!(census.contains("1 non-observable"), "{census}");
 

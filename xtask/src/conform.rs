@@ -254,15 +254,10 @@ impl Suite {
         !self.directory_exists && cases.is_empty()
     }
 
-    /// Subtract the cases from the inventory, in both directions (ADR 0013).
+    /// Check every rule against the cases and every case against the inventory (ADR 0013).
     ///
-    /// The subtraction needs both operands, and until this milestone only one of them could go missing: the inventory.
-    /// Now that `spec/derived/rules.tsv` is generated, the other side can be the absent one, and it is treated the same way — the half that needs it does not run, the census says which half and over how many rules, and no sentence anywhere claims it held.
-    /// A gate that reported "every rule has a case" by subtracting from a suite that does not exist would be the false pass `xtask/src/lib.rs` says no gate may give; a gate that fails because a later milestone has not happened yet reports the schedule rather than the invariant.
-    /// Creating the directory turns the check on, whether or not a case is in it.
-    ///
-    /// What the subtraction leaves is *uncovered*, which is not the same thing as *not written yet*. `docs/conformance-deferrals.toml` is the difference: a rule named there is deferred to a milestone, is counted in the census, and is subtracted here, and a rule that is neither covered nor deferred fails.
-    /// That is the whole reason this gate can hold "every rule gets a conformance case" from the first case file rather than from the last milestone (`crate::deferral`).
+    /// An empty suite still has to cover the inventory.
+    /// The census reports a missing suite separately.
     fn coverage(&self, cases: &[Case]) -> Vec<String> {
         let Some(inventory) = self.rules.as_ref() else {
             if cases.is_empty() {
@@ -279,19 +274,16 @@ impl Suite {
         }
         let mut found = unresolved_addresses(cases, inventory, self.anchors.as_ref());
         let declared = declared_addresses(cases, inventory);
-        let accounted = self.deferrals.accounted();
+        let classified = self.deferrals.classified();
         let uncovered: Vec<&str> = inventory
             .iter()
-            .filter(|rule| !declared.contains(rule.as_str()) && !accounted.contains(rule.as_str()))
+            .filter(|rule| !declared.contains(rule.as_str()) && !classified.contains(rule.as_str()))
             .map(String::as_str)
             .collect();
         if !uncovered.is_empty() {
             found.push(format!(
-                "{count} inventoried rule(s) have neither a conformance case, a deferral, \
-                 nor an evidence-bearing classification, \
-                 the first being {sample}; CONTRIBUTING.md makes a rule without a case \
-                 incomplete, and a rule a later milestone covers is declared in {LEDGER} \
-                 rather than left out (ADR 0013)",
+                "{count} inventoried rule(s) have neither a conformance case nor an \
+                 evidence-based classification in {LEDGER}, starting with {sample} (ADR 0013)",
                 count = uncovered.len(),
                 sample = sample_of(&uncovered)
             ));
@@ -3775,14 +3767,6 @@ mod tests {
         assert_eq!(problems, Vec::<String>::new());
     }
 
-    /// A ledger deferring one rule of `inventory` to a milestone.
-    fn deferring(rule: &str, milestone: &str) -> Ledger {
-        Ledger::of(&format!(
-            "[[deferred]]\nrule = \"{rule}\"\nmilestone = \"{milestone}\"\n\
-             why = \"The fixture's reason.\"\n"
-        ))
-    }
-
     /// The cases of one fixture file.
     fn cases_of(source: &str) -> Vec<Case> {
         examine_file("cases/3.1.9.json", source, plain()).1
@@ -5300,51 +5284,46 @@ mod tests {
     }
 
     #[test]
-    fn a_deferred_rule_is_not_uncovered_and_is_counted_in_the_census() {
+    fn a_classification_can_explain_a_missing_case() {
         let mut suite = bare_suite();
         suite.rules = Some(inventory());
         suite.directory_exists = true;
         suite.deferrals = Ledger::of(
-            "[[deferred]]\nrule = \"B.1@cl-05,cl-05\"\nmilestone = \"M2\"\nwhy = \"a\"\n\
-             [[deferred]]\nrule = \"B.1@cl-05,cl-19\"\nmilestone = \"M2\"\nwhy = \"b\"\n",
+            r#"[[editorial]]
+rule = "B.1@cl-05,cl-05"
+why = "The advice in spec/snapshot/index.html concerns editing."
+[[non-observable]]
+rule = "B.1@cl-05,cl-19"
+why = "The choice in spec/snapshot/index.html has no visible effect."
+"#,
         );
         let cases = cases_of(&file_with(MINIMAL));
-        assert!(
-            suite.coverage(&cases).is_empty(),
-            "every rule now has a case or a deferral: {found:#?}",
-            found = suite.coverage(&cases)
-        );
+        let found = suite.coverage(&cases);
+        assert!(found.is_empty(), "{found:#?}");
         let census = suite.census(&cases);
         assert!(
-            census.iter().any(
-                |line| line.contains("defers 2 of the 3 inventoried rule(s)")
-                    && line.contains("M2 2")
-            ),
-            "the debt is counted out loud on a green run: {census:#?}"
-        );
-        assert!(
-            census.iter().any(|line| line.contains(
-                "1 of 3 inventoried rule(s) have a case, 2 are deferred to a later \
-                 milestone, 0 are classified editorial/non-observable, 0 are none of these"
-            )),
+            census.iter().any(|line| line
+                .contains("2 are classified editorial/non-observable, 0 are none of these")),
             "{census:#?}"
         );
     }
 
     #[test]
-    fn a_rule_that_is_neither_covered_nor_deferred_fails_and_a_stale_deferral_does_too() {
+    fn a_schedule_cannot_replace_a_case() {
         let mut suite = bare_suite();
         suite.rules = Some(inventory());
         suite.directory_exists = true;
-        suite.deferrals = deferring("B.1@cl-05,cl-05", "M2");
+        suite.deferrals = Ledger::of(
+            "[[deferred]]\nrule = \"B.1@cl-05,cl-05\"\nmilestone = \"M2\"\nwhy = \"Planned.\"\n",
+        );
         let cases = cases_of(&file_with(MINIMAL));
         let found = suite.coverage(&cases);
-        assert!(
-            found.iter().any(|message| message
-                .contains("1 inventoried rule(s) have neither a conformance case, a deferral")),
-            "deferring one of the two uncovered rules leaves the other uncovered: {found:#?}"
+        assert!(found.iter().any(|message| {
+            message.contains("2 inventoried rule(s) have neither a conformance case")
+        }));
+        suite.deferrals = Ledger::of(
+            "[[editorial]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n",
         );
-        suite.deferrals = deferring("3.1.9", "M2");
         let stale = suite.deferrals.examine(deferral::Reference {
             inventory: suite.rules.as_ref(),
             covered: Some(&suite.covered(&cases)),
@@ -5353,8 +5332,8 @@ mod tests {
         assert!(
             stale
                 .iter()
-                .any(|message| message.contains("already covers it")),
-            "and deferring a rule the suite covers is stale rather than harmless: {stale:#?}"
+                .any(|message| message.contains("already observes it")),
+            "{stale:#?}"
         );
     }
 
