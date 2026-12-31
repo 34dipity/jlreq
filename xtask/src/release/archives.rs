@@ -99,3 +99,49 @@ fn check_files(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::write::{self, Scratch};
+    use std::io;
+
+    #[test]
+    fn only_the_untagged_candidate_matches_its_archive_checksums() -> io::Result<()> {
+        let scratch = Scratch::empty("release-crates")?;
+        let dist = scratch.path();
+        let contents = b"abc";
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let version = "0.2.4";
+        let manifest = dist.join("jlreq-0.2.4-crates.sha256");
+        let mut rows = Vec::new();
+        for name in ["jlreq", "jlreq-core", "jlreq-conformance"] {
+            let archive = format!("{name}-{version}.crate");
+            write::file(&dist.join(&archive), contents)?;
+            rows.push(format!("{digest}  {archive}\n"));
+        }
+        let check = |text: &str, tags: &str| -> io::Result<bool> {
+            write::file(&manifest, text.as_bytes())?;
+            let mut findings = Vec::new();
+            super::check_files(dist, version, tags, &mut findings)?;
+            Ok(findings.is_empty())
+        };
+        let valid = rows.concat();
+        assert!(check(&valid, "")?);
+        assert!(check(&valid.replace("  ", " *"), "")?);
+        assert!(!check(&valid, "v0.2.4\n")?);
+        let first = rows
+            .first()
+            .ok_or_else(|| io::Error::other("missing sample"))?;
+        for mismatch in [
+            valid.replace(first, ""),
+            valid.replace(version, "0.2.5"),
+            format!("{valid}{first}"),
+            valid.replace(digest, &"0".repeat(64)),
+        ] {
+            assert!(!check(&mismatch, "")?);
+        }
+        write::file(&dist.join("jlreq-0.2.4.crate"), b"changed")?;
+        assert!(!check(&valid, "")?);
+        Ok(())
+    }
+}
