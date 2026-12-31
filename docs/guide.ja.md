@@ -440,16 +440,11 @@ let layout = read.replay(&fonts)?;
 # }
 ```
 
-### 最小の再現まで縮める
+### 再現に必要な入力の絞り込み
 
-バンドルは**再現可能**にはしますが、**小さく**はしません。
-Issue に付いてくるのは1章分で、
-おかしいのはその中の1文、スタイルは40項目のうち2つだけが効いている、という状態です。
-
-`cargo fuzz tmin` はバイト列を縮めるので、構造を持つ文書には向きません（読めなくなったバンドルは何も語らない）。
-`jlreq::replay::shrink` は**文書として**縮めます — 構造を落とす、
-span を落とす、本文を削って全範囲をずらす、効いていない政策回答を既定値に戻す。
-「まだ興味深いか」は呼び出し側の述語です。
+`jlreq::replay::shrink`は呼び出し側が指定した条件を保ちながら文書を小さくします。
+例えば、行のあふれを調べるには、組版後の診断に`layout.overfull`が残るかを判定します。
+構造や範囲別の設定を除いたり、本文を削ってバイト範囲を調整したり、組版方針を既定値に戻したりして候補を作ります。
 
 ```rust,no_run
 # use std::error::Error;
@@ -473,27 +468,33 @@ std::fs::write("minimal.replay", replay::write(
 # }
 ```
 
-候補はすべて `DocumentBuilder` を通して作るので、ビルダーが拒否する文書は**候補になりません**。
-返ってくるのは必ず、そのまま書き出して渡せるバンドルです。
+候補はすべて`DocumentBuilder`で構築します。
+`DocumentBuilder`が拒否した文書は採用しません。
+絞り込んだ文書も`replay::write`で保存できます。
 
-**フォントのバイト列は入りません。
-** 多くの書体は再配布できず、埋め込んだバンドルはまさに必要なときに渡せなくなるからです。
-Instead, the bundle records face identity, registration order, primary and fallback priority, selected variation axes, and synthetic styling.
-`Bundle::matches_fonts` checks that complete state, including an empty library; `Bundle::mismatched_faces` explains differences against captured faces.
-A different library may still be replayed deliberately, but its output is not claimed to reproduce the captured layout.
+再現用データにはフォントのバイト列を含めません。
+書体の識別情報、登録順、主フォントとフォールバックの優先順、可変軸、合成状態を記録します。
+`Bundle::matches_fonts`は空のフォントライブラリーも含めて登録状態を照合します。
+違いは`Bundle::mismatched_faces`で確認できます。
+別のフォントで再実行した場合は、元の組版結果との一致を保証できません。
 
-`TextLayout` 自体も入りません。
-バンドルが持つもの全部の関数なので、二重に持たせないためです（ADR 0019）。
-幾何量は呼び出し側が渡した小数ではなく、クレートが実際に保持している 26.6 の整数で書かれます。
-丸めた再現は別のレイアウトの再現だからです。
-組版ポリシーは `spec/derived/questions.tsv` が定める問いと答えの名前でそのまま書かれます。
+再現時に`TextLayout`を再計算するため、組版結果の保存は不要です。
+寸法は組版時に使った26.6固定小数点数の整数値で記録します。
+組版方針は`spec/derived/questions.tsv`が定める問いと答えの名前で記録します。
 
-## なぜこうなったかを調べる
+## 低水準の組版
 
-診断は「注目すべきことが起きた」と述べます。
-**なぜそうなったか**は判断トレースが答えます。
-`DocumentTrace` を渡すと、段落の切り出し、書記素からシェーピングrunへのまとめ方、**どの書記素をどの書体が覆ったか（そして何番目の候補だったか）**、
-コアに渡った分割機会の数、そしてコア自身の判断（行分割探索・約物空き・調整ラダー・配置）が、1判断1行で1本の流れに並びます。
+シェーピング済みのクラスタがある場合は`jlreq-core`を直接、または`jlreq::core`を通じて使えます。
+UTF-8のバイト範囲、整数の送り幅、分割候補、行内構造を渡します。
+`jlreq-core`は文字クラスと禁則を考慮し、字間を調整して行分割と配置を決めます。
+外部クレートに依存せず、`no_std + alloc`環境で動作します。
+
+[横組](../crates/jlreq-core/examples/minimal.rs)、[再利用](../crates/jlreq-core/examples/composer.rs)、[縦組](../crates/jlreq-core/examples/core_vertical.rs)の実行例があります。
+
+### 判断を記録する
+
+`DocumentTrace`を渡すと、段落の切り出し、書記素ごとの書体の選択、分割候補の数を記録できます。
+組版時の行分割、約物のアキ、調整の順序、配置も判断ごとに1行ずつ記録できます。
 
 ```rust no_run
 use jlreq::core::trace::Categories as CoreCategories;
