@@ -2038,8 +2038,8 @@ mod tests {
         assert_eq!(found.len(), 1);
 
         tracked.retain(|path| !path.ends_with("test"));
-        let (found, problems) = discover(&tracked, &mut read).expect("missing test site");
-        assert!(found.is_empty());
-        assert!(matches!(problems.as_slice(), [reason] if reason.contains("engines/ocaml/test")));
+        let (incomplete, missing) = discover(&tracked, &mut read).expect("missing test site");
+        assert_eq!(incomplete, Vec::new());
+        assert!(matches!(missing.as_slice(), [reason] if reason.contains("engines/ocaml/test")));
     }
 }
