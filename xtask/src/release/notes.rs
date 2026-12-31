@@ -78,22 +78,24 @@ fn prepare(source: &str, version: &str, date: &str) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
 
     #[test]
-    fn the_notes_keep_every_entry_and_reject_a_second_finalization() -> io::Result<()> {
+    fn the_notes_keep_every_entry_and_reject_a_second_finalization() {
         let source = "# Changes\n\n## [Unreleased]\n\n- First entry.\n- Second entry.\n\n[Unreleased]: replace\n";
         let date = "2028-02-29";
         let version = "0.2.4";
         let release = |text: &str| super::prepare(text, version, date);
         let repository = env!("CARGO_PKG_REPOSITORY");
-        let result = release(source)?;
+        let result = release(source).expect("prepare a release");
         let expected = format!(
             "# Changes\n\n## [Unreleased]\n\nNothing yet.\n\n## [0.2.4] - {date}\n\n- First entry.\n- Second entry.\n\n[Unreleased]: {repository}/compare/v0.2.4...HEAD\n[0.2.4]: {repository}/releases/tag/v0.2.4\n"
         );
         assert_eq!(result, expected);
-        assert!(release(&result).is_err());
-        assert_eq!(release(&source.replace("]\n\n-", "]\n-"))?, expected);
+        release(&result).expect_err("reject invalid input");
+        assert_eq!(
+            release(&source.replace("]\n\n-", "]\n-")).expect("prepare adjacent entries"),
+            expected
+        );
         for malformed in [
             source.replace("## [Unreleased]", ""),
             source.replace("[Unreleased]: replace", ""),
@@ -102,8 +104,7 @@ mod tests {
             format!("{source}\n[0.2.4]: link"),
             format!("{source}\n## [0.2.4]"),
         ] {
-            assert!(release(&malformed).is_err());
+            release(&malformed).expect_err("reject invalid input");
         }
-        Ok(())
     }
 }
