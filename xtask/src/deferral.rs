@@ -538,7 +538,7 @@ why = "This is advice for the author rather than a layout result."
         for table in super::TABLES {
             let entry =
                 format!("[[{table}]]\nrule = \"3.1.9\"\nwhy = \"See spec/snapshot/index.html.\"\n");
-            assert!(parse(&entry).1.is_empty());
+            assert_eq!(parse(&entry).1, Vec::<String>::new());
             let scheduled = format!("{entry}milestone = \"M2\"\n");
             assert!(
                 parse(&scheduled)
