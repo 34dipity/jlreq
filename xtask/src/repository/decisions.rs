@@ -123,25 +123,42 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
 }
 
 pub(super) fn run(root: &Path, files: &[PathBuf], arguments: &[String]) -> io::Result<Vec<String>> {
-    if arguments != ["--check-architecture-index"] {
-        return Err(io::ErrorKind::InvalidInput.into());
+    let write = arguments == ["--write-architecture-index"];
+    if !write && arguments != ["--check-architecture-index"] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected --check-architecture-index, --write-architecture-index or --write-trace-support",
+        ));
     }
+    let mut inputs = Vec::new();
     let mut records = BTreeMap::new();
     let dir = root.join("docs/adr");
     for path in files.iter().filter(|p| p.parent() == Some(dir.as_path())) {
         let name = crate::shared::repository_path(path, &dir)?;
         if name != "README.md" && name.ends_with(".md") {
+            inputs.push(path.as_path());
             records.insert(name, fs::read_to_string(path)?);
         }
     }
     let expected = render(&records)?;
-    match fs::read_to_string(root.join(INDEX)) {
-        Ok(actual) if actual == expected => Ok(Vec::new()),
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(vec![format!(
-            "{INDEX} differs from the records. Run `just generate`."
-        )]),
+    let index = root.join(INDEX);
+    match fs::symlink_metadata(&index) {
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(io::Error::other(format!("{INDEX} must be a regular file")));
+        },
+        Ok(_) if fs::read(&index)? == expected.as_bytes() => return Ok(Vec::new()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {},
     }
+    if write {
+        crate::write::replace(&index, &inputs, |pending| {
+            crate::write::file(pending, expected.as_bytes())
+        })?;
+        return Ok(Vec::new());
+    }
+    Ok(vec![format!(
+        "{INDEX} differs from the records. Run `just generate`."
+    )])
 }
 
 #[cfg(test)]
@@ -194,5 +211,42 @@ mod tests {
             let error = result.expect_err("malformed decision");
             assert!(error.to_string().contains("docs/adr/choice.md"));
         }
+    }
+
+    #[test]
+    fn generation_repairs_only_the_index_and_excludes_the_index_itself() {
+        let record = "docs/adr/use-lines.md";
+        let body = "---\nstatus: proposed\n---\n\n# Use lines\n";
+        let scratch = crate::write::Scratch::new(
+            "decision-index",
+            &[
+                (record, body),
+                (super::INDEX, "stale"),
+                ("docs/other.md", "Outside the index."),
+            ],
+        )
+        .expect("the tracked documents");
+        let root = scratch.path();
+        let paths = [record, super::INDEX, "docs/other.md"].map(|file| root.join(file));
+        let execute = |flag: &str| super::run(root, &paths, &[flag.to_owned()]);
+        let read = |path: &str| std::fs::read_to_string(root.join(path)).expect("the file");
+        let check = || execute("--check-architecture-index").expect("check the index");
+        assert_eq!(check().len(), 1);
+        assert_eq!(read(super::INDEX), "stale");
+        let write = || {
+            let result = execute("--write-architecture-index");
+            assert!(result.is_ok());
+            result.expect("generate the index")
+        };
+        assert_eq!(write(), Vec::<String>::new());
+        assert_eq!(check(), Vec::<String>::new());
+        assert_eq!(
+            read(super::INDEX),
+            "# Architecture decisions\n\n## Proposed\n\n[Use lines](use-lines.md) · date unrecorded.\n"
+        );
+        assert_eq!(write(), Vec::<String>::new());
+        assert_eq!(read(record), body);
+        assert_eq!(read("docs/other.md"), "Outside the index.");
+        assert!(execute("--write").is_err());
     }
 }

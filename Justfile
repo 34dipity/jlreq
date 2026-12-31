@@ -371,16 +371,17 @@ derive:
 derive-check:
     cargo run --quiet -p xtask -- derive --check
 
-# Emit the specification data from spec/ (docs/design/generation.md).
+# Generate the specification data, trace reader, and architecture index.
 generate:
     cargo run --quiet -p xtask -- generate
     cargo run --quiet -p xtask -- repository --write-trace-support
+    cargo run --quiet -p xtask -- repository --write-architecture-index
 
-# Prove that regenerating the specification data would change no byte. This is the gate;
-# `just generate` is the writer.
+# Check the generated data and architecture index without writing.
 [private]
 generate-check:
     cargo run --quiet -p xtask -- generate --check
+    cargo run --quiet -p xtask -- repository --check-architecture-index
 
 # Attest the transcribed specification data against its double entry, its provenance, and
 # the cross-table invariants (docs/adr/0009). `--digests` additionally hashes every recorded
