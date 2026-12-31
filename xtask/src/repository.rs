@@ -1205,14 +1205,9 @@ pub(crate) fn release_ready_state_violations(root: &Path) -> io::Result<Vec<Stri
         .lines()
         .filter(|line| line.starts_with("## ["))
         .collect::<Vec<_>>();
-    let valid = match headings.as_slice() {
-        ["## [Unreleased]"] => true,
-        ["## [Unreleased]", release_heading] => is_initial_release_heading(release_heading),
-        _ => false,
-    };
-    if !valid {
+    if !valid_release_headings(&headings) {
         violations.push(
-            "CHANGELOG.md: use [Unreleased], optionally followed by the finalized release heading"
+            "CHANGELOG.md: start with [Unreleased] and list dated releases in descending version order"
                 .to_owned(),
         );
     }
@@ -1228,6 +1223,51 @@ pub(crate) fn release_ready_state_violations(root: &Path) -> io::Result<Vec<Stri
         }
     }
     Ok(violations)
+}
+
+fn release_number(version: &str) -> Option<[u64; 3]> {
+    let mut parts = version.split('.');
+    let mut numbers = [0; 3];
+    for field in &mut numbers {
+        let text = parts.next()?;
+        let Ok(value) = text.parse::<u64>() else {
+            return None;
+        };
+        if value.to_string() != text {
+            return None;
+        }
+        *field = value;
+    }
+    parts.next().is_none().then_some(numbers)
+}
+
+fn valid_release_headings(headings: &[&str]) -> bool {
+    let ["## [Unreleased]", entries @ ..] = headings else {
+        return false;
+    };
+    let history = match entries {
+        [first, older @ ..] if is_initial_release_heading(first) => older,
+        other => other,
+    };
+    let Some(mut upper) = release_number(crate::release::VERSION) else {
+        return false;
+    };
+    for entry in history {
+        let Some((number, date)) = entry
+            .strip_prefix("## [")
+            .and_then(|rest| rest.split_once("] - "))
+        else {
+            return false;
+        };
+        let Some(parsed) = release_number(number) else {
+            return false;
+        };
+        if parsed >= upper || !crate::release::valid_date(date) {
+            return false;
+        }
+        upper = parsed;
+    }
+    true
 }
 
 fn is_initial_release_heading(line: &str) -> bool {
@@ -1932,6 +1972,28 @@ mod tests {
             "[package]",
             "name = \"a#b\""
         ));
+        let history = root.join("CHANGELOG.md");
+        let current = format!("## [{version}] - 2026-12-31");
+        let earlier = "## [0.0.12] - 2026-12-30\n## [0.0.9] - 2026-12-29";
+        let check_headings = |entries: &str| {
+            let notes = format!("## [Unreleased]\n\n{entries}\n");
+            crate::write::file(&history, notes.as_bytes()).expect("write release notes");
+            check().expect("check release notes").is_empty()
+        };
+        assert!(check_headings(earlier));
+        assert!(check_headings(&format!("{current}\n{earlier}")));
+        for invalid in [
+            format!("{current}\n{current}"),
+            format!("{earlier}\n{current}"),
+            format!("{current}\n## [Unreleased]"),
+            format!("{current}\n## [0.0.8] - 2026-02-29"),
+            format!("{current}\n## [0.0.08] - 2026-12-01"),
+            format!("{current}\n## [0.0] - 2026-12-01"),
+            format!("## [{version}.1] - 2026-12-31"),
+        ] {
+            assert!(!check_headings(&invalid), "{invalid}");
+        }
+        assert!(check_headings(""));
         for changed in [
             consumer.replace("version.workspace", "rust-version.workspace"),
             consumer.replace(version, "0.0.0"),
