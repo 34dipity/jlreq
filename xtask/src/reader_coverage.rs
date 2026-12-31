@@ -97,7 +97,7 @@ fn selection<'a>(names: &[&'a str], part: usize, total: usize) -> io::Result<Vec
     Ok(names
         .iter()
         .copied()
-        .skip(part.saturating_sub(1))
+        .skip(part.checked_sub(1).ok_or_else(usage)?)
         .step_by(total)
         .collect())
 }
@@ -109,10 +109,15 @@ fn profile(part: usize, total: usize, selected: &[&str]) -> String {
 
 fn combine(names: &[&str], total: usize, incoming: &Path, destination: &Path) -> io::Result<()> {
     let received = fs::read_dir(incoming)?.try_fold(0usize, |count, entry| {
-        entry.map(|_| count.saturating_add(1))
+        entry?;
+        count
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("too many reader profiles"))
     })?;
     if total == 0 || received != total {
-        return Err(io::Error::other("wrong number of reader profiles"));
+        return Err(io::Error::other(format!(
+            "expected {total} reader profiles, found {received}"
+        )));
     }
     let mut files = Vec::new();
     for part in 1..=total {
@@ -202,11 +207,8 @@ mod tests {
                 listing.replace("3 tests", "4 tests")
             ),
         ] {
-            assert_eq!(
-                inventory(&broken).err().map(|error| error.kind()),
-                Some(std::io::ErrorKind::Other),
-                "incomplete or ambiguous inventory"
-            );
+            let cause = inventory(&broken).expect_err("incomplete or ambiguous inventory");
+            assert_eq!(cause.kind(), std::io::ErrorKind::Other);
         }
     }
 
@@ -249,7 +251,8 @@ mod tests {
         let combine = |inventory: &[&str]| super::combine(inventory, 2, &source, &target);
 
         crate::write::file(&source.join(&first), b"first").expect("fixture");
-        combine(&names).expect_err("missing part");
+        let missing = combine(&names).expect_err("missing part");
+        assert_eq!(missing.to_string(), "expected 2 reader profiles, found 1");
         crate::write::file(&source.join(&second), b"").expect("fixture");
         combine(&names).expect_err("empty part");
         crate::write::file(&source.join(&second), b"second").expect("fixture");
