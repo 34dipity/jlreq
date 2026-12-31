@@ -1,5 +1,16 @@
 # Contributing
 
+## Project scope
+
+The [public API contract](docs/design/api-spine.md) defines the Rust features for the first release.
+Exercise shaping and fallback, bidirectional and vertical composition, inline constructs, paragraph policies, editing geometry, region flow, and replay.
+Resolve layout regressions before extending proofs or the independent reference engines.
+Keep the verification gates in place and use the [comparison results](docs/generated/) to isolate differences.
+
+The library leaves rasterization and rendering to the caller.
+It doesn't provide a general layout service or infer choices that `DocumentBuilder` can express.
+Follow the [release procedure](docs/RELEASING.md) for publication.
+
 ## Setup
 
 ```sh
@@ -262,10 +273,12 @@ Configuration and accepted outcomes belong in [`.rust-mutants.toml`](.rust-mutan
   present itself as machine-derived. [generation.md](docs/design/generation.md) is the
   pipeline.
 
-- **Every observable rule gets a protocol case.** A mechanically observable rule without a request/response case in `crates/jlreq-conformance/suite.ndjson` is incomplete.
-  Editorial or non-observable statements belong in [docs/conformance-deferrals.toml](docs/conformance-deferrals.toml) with primary evidence;
-  an empty case is not coverage.
-  `just conform` checks the inventory in both directions.
+### Rule coverage
+
+List each rule once in the [coverage ledger](docs/rule-coverage.toml) and explain the classification.
+For an owned rule, add a [paragraph case](crates/jlreq-conformance/suite.ndjson) with a request and an expected response.
+For editorial guidance or a distinction the protocol can't observe, cite the relevant passage of JLReq.
+Run `just conform` to check the inventory in both directions.
 
 ## Lints
 
@@ -318,7 +331,7 @@ A figure written in prose is a second carrier of something the tree already comp
 The case, rule, question and census counts, each engine's milestone counts and the transcription each engine reads are derived from the files that carry them and read back out of every tracked Markdown file, every data file and every source comment, in digits or spelled out.
 A program's string literals are not read, because a test fixture writes a wrong figure on purpose; a data file's strings, such as a ledger's `why`, are.
 A milestone table, and a table of what `spec/derived/` holds, belongs in `docs/generated/engines.md` alone, which `just engines` writes from the files that carry them, and a census table is held row by row to the census summary.
-Every path that a source comment, a build file, a design document, or an ADR still in force names in backticks must exist.
+Use tracked paths in backticks in source comments, build files, the coverage ledger, design documents, and ADRs in force.
 A path git ignores, such as `spec/upstream/`, is outside the tree by design, and an ADR whose front matter states `status: superseded` may name a path that a later decision removed.
 When a sentence restates a figure in a phrasing the gate does not know yet, add the phrasing to `xtask/src/facts.rs` rather than leave the figure to drift.
 `CHANGELOG.md` and `DEVELOPMENT-HISTORY.md` are archival, and exempt, as are the verbatim copies of other authors' text under `spec/snapshot/` and `LICENSES/`.
