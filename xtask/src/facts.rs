@@ -42,9 +42,6 @@ pub(crate) const CENSUS_SUMMARY: &str = "docs/generated/conformance-summary.md";
 /// This file, which writes out every phrase it goes looking for.
 const THIS_FILE: &str = "xtask/src/facts.rs";
 
-/// The archival records, which state what each entry was written with.
-const ARCHIVAL: [&str; 2] = ["CHANGELOG.md", "DEVELOPMENT-HISTORY.md"];
-
 /// The directories holding verbatim copies of text other authors wrote: the upstream snapshot and the license texts.
 ///
 /// A sentence in one is its authors', and nothing this repository states.
@@ -139,7 +136,7 @@ fn inspect(
     let mut documents = Vec::new();
     for relative in tracked {
         if relative == THIS_FILE
-            || ARCHIVAL.contains(&relative.as_str())
+            || relative == "CHANGELOG.md"
             || UPSTREAM
                 .iter()
                 .any(|directory| relative.starts_with(directory))
@@ -2760,5 +2757,33 @@ mod tests {
     #[test]
     fn the_gate_takes_no_arguments() {
         run(&["--bless".to_owned()]).unwrap_err();
+    }
+
+    #[test]
+    fn the_changelog_alone_can_quote_archived_counts() {
+        let history = "DEVELOPMENT-HISTORY.md";
+        let (mut tracked, mut read) = whole_checkout();
+        tracked.push(history.to_owned());
+        tracked.sort();
+        let report = inspect(
+            &tracked,
+            |path| {
+                if path == history {
+                    return Ok("Among the 9 questions, archival.\n".to_owned());
+                }
+                read(path)
+            },
+            |_| Ok(BTreeSet::new()),
+        )
+        .expect("read the test checkout");
+        let found = |path: &str| {
+            report
+                .paths
+                .violations
+                .iter()
+                .any(|message| message.starts_with(path))
+        };
+        assert!(found(history));
+        assert!(!found("CHANGELOG.md"));
     }
 }
