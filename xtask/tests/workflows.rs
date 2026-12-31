@@ -686,3 +686,14 @@ fn release_semver_uses_the_rust_gate() {
         script.ends_with("exec cargo run --quiet --locked -p xtask -- release-semver \"$@\"\n")
     );
 }
+
+#[test]
+fn binary_archives_use_the_workspace_version() {
+    let source = read("scripts/package-binaries.sh").expect("the packaging script is readable");
+    assert!(source.contains("cargo pkgid --locked -p xtask"));
+    assert!(source.contains("version=${package_id##*#}\nversion=${version##*@}"));
+    assert!(!source.contains(env!("CARGO_PKG_VERSION")));
+
+    assert!(source.contains("sha256sum --binary"));
+    assert!(source.contains("shasum -a 256 --binary"));
+}
