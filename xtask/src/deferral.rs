@@ -16,7 +16,7 @@ use std::path::Path;
 use crate::shared::{self, array_header, basic_string, before_comment};
 
 /// The ledger, relative to the workspace root.
-pub(crate) const LEDGER: &str = "docs/conformance-deferrals.toml";
+pub(crate) const LEDGER: &str = "docs/rule-coverage.toml";
 
 /// An observable rule with a case in the suite.
 const OWNED: &str = "owned";
@@ -47,7 +47,7 @@ struct Entry {
     line: usize,
 }
 
-/// Everything `docs/conformance-deferrals.toml` states.
+/// Everything `docs/rule-coverage.toml` states.
 #[derive(Debug, Default)]
 pub(crate) struct Ledger {
     /// Whether the file exists at all.
