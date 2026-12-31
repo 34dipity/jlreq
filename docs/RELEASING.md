@@ -1,14 +1,8 @@
-<!--
-SPDX-FileCopyrightText: 2026 jlreq contributors
-
-SPDX-License-Identifier: MIT OR Apache-2.0
--->
-
 # Release procedure
 
-This guide separates reversible preparation from irreversible publication.
-A crates.io version cannot be overwritten or deleted; yanking only prevents new resolutions.
-Nothing in `just release-check` publishes, tags, chooses a date, creates a GitHub Release, changes repository settings, or stores a credential.
+A published version on crates.io is permanent.
+Yanking it only prevents new resolutions.
+The checks below leave the choice of date, tagging, and publication to a separate approval.
 
 ## Prepared state
 
@@ -17,83 +11,93 @@ The command runs `just local-check`, checks the packages with `just publish-dry-
 Full verification includes the [merge checks](adr/verify-reference-engines-by-stage.md), independent engine gates, proofs, coverage, Miri, fuzzing, cross-compilation, compatibility checks, and mutations for all three Rust products.
 The census must pass for every engine pair before acceptance.
 
-`just package` first performs `cargo fetch --locked` into an isolated Cargo home.
-It then packages, extracts, builds, tests, documents, and where applicable installs these archives offline:
+Cargo supplies the version of all three crates and `xtask` from `[workspace.package]`.
+Both consumers of `jlreq-core` must declare the same version and the local path.
+`just semver` checks the public API and the release series in [the API contract](public-api.toml).
+After the baseline release, it also compares both libraries with their published APIs.
 
-1. `jlreq-core-0.1.0.crate`;
-2. `jlreq-0.1.0.crate`; and
-3. `jlreq-conformance-0.1.0.crate`.
+`just package` builds the archives and fetches locked dependencies into an isolated Cargo home.
+It tests the extracted crates offline and installs the command line programs into a temporary directory.
+The [release state check](../scripts/verify-release-state.sh) requires one checksum per crate and rejects an existing local tag.
+For version `VERSION`, check `jlreq-core-VERSION.crate`, `jlreq-VERSION.crate`, and `jlreq-conformance-VERSION.crate` in `target/dist`.
+The file `jlreq-VERSION-crates.sha256` lists the three archive checksums.
 
-The manual **Release check** workflow runs every gate of `just release-check` in parallel Linux jobs and `just test-ci` on Windows and macOS.
-Leave its `recipes` input empty for a candidate, because a run of selected recipes builds no artifacts.
-Before downloading artifacts, **Release** checks that the run of `release-check.yml` has exactly one job named `release candidate` and that it passed.
-If the candidate predates the `release candidate` job, prepare a candidate that includes the job and run the full check on its exact commit.
-If a mutation shard fails, start a fresh run of **Release check** with `recipes` empty.
-The fresh run ID keeps the reports separate from any reports that the failed run uploaded under the same names.
+## Candidate verification
+
+Run the manual **Release check** workflow on `main` with `recipes` empty.
+Selecting individual recipes skips packaging.
+The full workflow runs the release gates on Linux and `just test-ci` on Windows and macOS.
+If a mutation shard fails, start a fresh run to give the reports a separate run ID.
 After every gate passes, the workflow adds one CycloneDX SBOM and provenance attestation per crate.
-Its six target jobs build archives for Linux x86_64 GNU/musl, Linux AArch64 GNU,
-Windows x86_64 MSVC, and macOS x86_64/AArch64.
+The Linux jobs cover `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, and `aarch64-unknown-linux-gnu`.
+The other targets are `x86_64-pc-windows-msvc`, `x86_64-apple-darwin`, and `aarch64-apple-darwin`.
 Each target archive contains both `jlreq-conformance` and `jlreq-sample-engine`, licenses, and README, with a target checksum, SBOM, and attestations.
 
-After downloading artifacts, verify every `.sha256` in its directory.
-Use `gh attestation verify` against the repository for the corresponding archives and SBOMs.
+**Release** requires the candidate commit to belong to the history of `main`.
+It checks the workflow, repository, branch, commit, and result of the supplied run.
+The run must have exactly one successful `release candidate` job.
+Download the artifacts into `target/release-artifacts` and inspect the package contents.
+To repeat the [archive checks](../scripts/verify-release-artifacts.sh) on Linux, export `GITHUB_REPOSITORY`, `CANDIDATE_COMMIT`, and `VERSION` to the repository name with its namespace, full commit SHA, and Cargo version.
+
+```sh
+bash scripts/verify-release-artifacts.sh
+```
+
+The script recalculates every checksum and rejects unexpected files.
+It runs `gh attestation verify` for the provenance and CycloneDX SBOM of each archive.
+Both attestations must identify the repository, the **Release check** workflow, the commit, and the branch.
+The publication workflow rejects attestations from self-hosted runners.
+The attested SBOM must match the downloaded JSON document.
+**Release** also compares the three crate archives with local builds before requesting a publication token.
 
 ## Repository settings before publication
 
 The versioned policy is [`.github/REPOSITORY-SETTINGS.md`](../.github/REPOSITORY-SETTINGS.md).
 A repository administrator must confirm that GitHub Actions requires full commit hashes.
 The `release` environment must restrict deployment to `main`, require at least one reviewer, and disallow self-review.
-Verify the `required` merge status, CodeQL, dependency review, `just reuse`, API checks, all mutation shards, and **Release check** for the candidate.
+Verify the `required` merge status, CodeQL, the dependency policy in `just deny`, `just reuse`, API checks, all mutation shards, and **Release check** for the candidate.
 Resolve all high and critical security alerts and open dependency updates before publication.
 
 Create the environment without a crate token.
-Reviewer identity and organization settings cannot be encoded safely in this repository and must be recorded during the handoff.
+Record the reviewer and organization settings in the handoff outside the repository.
 
-## Finalize the candidate date
+## Candidate date
 
-Only after a date is approved, run:
+After approval of the publication date, run the following command with the approved date.
 
 ```sh
 just finalize-release YYYY-MM-DD
 ```
 
-The command validates an ISO calendar date, inserts `## [0.1.0] - YYYY-MM-DD` below a fresh `[Unreleased]` heading, and writes the comparison links.
-Review and commit that change,
-then run **Release check** on the exact full commit SHA.
-Do not use this command during reversible preparation merely to invent a date.
-
-Record the successful workflow run ID.
-Download its artifacts; verify all checksums,
-attestations, package contents, and the candidate commit.
-Confirm that none of the three names/version pairs or `v0.1.0` already exists.
+The command checks the calendar date and adds `## [VERSION] - YYYY-MM-DD` below a fresh `[Unreleased]` heading.
+It updates the comparison links and rejects a second entry for the same version.
+Review and commit the change, then run **Release check** on the exact commit after it reaches `main`.
+Record the successful run ID.
+Confirm that each crate version and the tag `vVERSION` are still available.
 
 ## First publication
 
 The first release uses the manual **Release** workflow in `initial-token` mode, protected by the `release` environment and its exact confirmation phrase.
 Immediately before the approved run, add a narrowly scoped crates.io token as environment secret `CRATES_IO_TOKEN`.
-Do not add a repository-level token.
+Keep the token out of repository secrets.
 
-The workflow performs this irreversible sequence:
+The workflow publishes `jlreq-core` and waits for the index to list the exact version.
+It then publishes `jlreq` and `jlreq-conformance` in order.
+Only after all three uploads succeed does the workflow create and push the annotated version tag.
+It creates the GitHub Release from the attested artifacts.
 
-1. publish `jlreq-core` at the candidate version;
-2. poll until that exact core version is visible in the registry index;
-3. publish `jlreq`;
-4. publish `jlreq-conformance`;
-5. only after all three uploads succeed, create and push the annotated version tag; and
-6. create the GitHub Release from the already attested artifacts.
-
-The facade and conformance archive dependencies are patched to the extracted core only for pre-publication offline verification; published manifests resolve the just-indexed `jlreq-core`.
+Offline verification uses the extracted core as a local dependency.
+The published manifests resolve `jlreq-core` through the registry.
 
 If an upload or polling step times out, inspect crates.io before retrying.
 The upload may already be permanent.
-Never blindly rerun the workflow.
 
-## Trusted Publishing after 0.1.0
+## Trusted Publishing after the first release
 
-After all first uploads succeed, configure a Trusted Publisher for each of `jlreq-core`,
-`jlreq`, and `jlreq-conformance`, restricted to this repository,
-`.github/workflows/release.yml`, and the `release` environment.
+After all initial uploads succeed, configure a Trusted Publisher for each of `jlreq-core`, `jlreq`, and `jlreq-conformance`.
+Restrict each publisher to the repository, `.github/workflows/release.yml`, and the `release` environment.
 Verify a later dry run or release through the OIDC path, then remove `CRATES_IO_TOKEN` and revoke the initial token.
 
-Future releases choose `trusted-publishing`; the pinned crates.io auth action exchanges GitHub OIDC for a short-lived token.
+Choose `trusted-publishing` for later releases.
+The pinned crates.io authentication action exchanges GitHub OIDC for a short-lived token.
 The tag and GitHub Release still occur only after every crate publication succeeds.
