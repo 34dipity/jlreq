@@ -239,7 +239,7 @@ sha256 = "3efca73302b357857eb68429912dcf76d58853a68a48066e7a3d31ad6d8a87cd"
 
 [[file]]
 path = "xtask/src/deferral.rs"
-sha256 = "d713215b988f14aa3b303818fe96f3c74689bfb85ec389435120e9dfebe1bb83"
+sha256 = "1d36030389551611585c4cfac09a7754b414e8fe8be2f6c5f86c73202a0c8641"
 
 [[file]]
 path = "xtask/src/derive.rs"
