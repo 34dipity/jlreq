@@ -1312,6 +1312,10 @@ struct Link {
 }
 
 fn local_links(source: &str) -> Vec<Link> {
+    matching_local_links(source, |_| true)
+}
+
+fn matching_local_links(source: &str, accepts: impl Fn(Option<(&str, &str)>) -> bool) -> Vec<Link> {
     let mut links = Vec::new();
     let mut fenced = false;
     for (number, line) in (1_usize..).zip(source.lines()) {
@@ -1325,13 +1329,13 @@ fn local_links(source: &str) -> Vec<Link> {
         }
 
         let mut rest = line;
-        while let Some((_, after_open)) = rest.split_once("](") {
+        while let Some((before, after_open)) = rest.split_once("](") {
             let Some((raw_target, after_close)) = after_open.split_once(')') else {
                 break;
             };
             rest = after_close;
             let target = markdown_target(raw_target);
-            if is_local_target(target) {
+            if is_local_target(target) && accepts(Some((before, after_close))) {
                 links.push(Link {
                     line: number,
                     target: target.to_owned(),
@@ -1342,7 +1346,7 @@ fn local_links(source: &str) -> Vec<Link> {
             && label.trim_start().starts_with('[')
         {
             let target = markdown_target(raw_target);
-            if is_local_target(target) {
+            if is_local_target(target) && accepts(None) {
                 links.push(Link {
                     line: number,
                     target: target.to_owned(),

@@ -24,22 +24,20 @@ fn invalid(name: &str, cause: &str) -> io::Error {
 }
 
 fn successor(name: &str, body: &str) -> io::Result<String> {
-    let lines = (1_usize..).zip(body.lines()).collect::<BTreeMap<_, _>>();
-    let mut candidates = super::local_links(body).into_iter().filter(|link| {
-        lines.get(&link.line).is_some_and(|line| {
-            let Some((prefix, suffix)) = line.split_once(&format!("]({})", link.target)) else {
-                return false;
-            };
-            suffix.starts_with(" superseded ")
-                || prefix.rsplit_once('[').is_some_and(|(before, label)| {
-                    !label.is_empty()
-                        && before
-                            .trim_end()
-                            .to_ascii_lowercase()
-                            .ends_with("superseded by")
-                })
-        })
-    });
+    let mut candidates = super::matching_local_links(body, |context| {
+        let Some((prefix, suffix)) = context else {
+            return false;
+        };
+        (suffix.starts_with(" superseded ") && !suffix.starts_with(" superseded by "))
+            || prefix.rsplit_once('[').is_some_and(|(before, label)| {
+                !label.is_empty()
+                    && before
+                        .trim_end()
+                        .to_ascii_lowercase()
+                        .ends_with("superseded by")
+            })
+    })
+    .into_iter();
     let Some(link) = candidates.next() else {
         return Err(invalid(name, "missing link to the successor"));
     };
@@ -283,5 +281,21 @@ mod tests {
         let result = super::run(root, &paths, &["--check-architecture-index".to_owned()]);
         assert!(result.is_ok());
         assert_eq!(result.expect("the index is missing").len(), 1);
+    }
+
+    #[test]
+    fn a_repeated_target_keeps_the_context_of_each_link() {
+        for line in [
+            "Superseded by [Current](current.md) with [details](current.md).",
+            "See [details](current.md). Superseded by [Current](current.md).",
+            "See [details](current.md). [Current](current.md) superseded the split.",
+            "[Earlier](earlier.md) superseded by [Current](current.md).",
+        ] {
+            let result = super::successor("earlier.md", line);
+            assert!(result.is_ok());
+            assert_eq!(result.expect("one successor"), "current.md");
+        }
+        let two = "Superseded by [A](a.md). Superseded by [B](b.md).";
+        super::successor("earlier.md", two).expect_err("two successors");
     }
 }
