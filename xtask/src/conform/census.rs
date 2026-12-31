@@ -209,18 +209,19 @@ fn pairs<'a>(mut columns: &[engines::Engine<'a>]) -> Vec<(&'a str, &'a str)> {
     pairs
 }
 
+fn census_path(root: &Path, kind: &str, suffix: &str) -> io::Result<String> {
+    root.join(format!("{kind}.{suffix}"))
+        .into_os_string()
+        .into_string()
+        .map_err(|path| invalid(format!("the census path {path:?} is not UTF-8")))
+}
+
 fn measure(
     root: &str,
     kind: &str,
     columns: &[engines::Engine<'_>],
 ) -> io::Result<(usize, Vec<usize>)> {
-    let path = |suffix: &str| {
-        Path::new(root)
-            .join(format!("{kind}.{suffix}"))
-            .into_os_string()
-            .into_string()
-            .map_err(|_| invalid("the census path is not UTF-8".to_owned()))
-    };
+    let path = |suffix: &str| census_path(Path::new(root), kind, suffix);
     let source = path("requests.ndjson")?;
     let requests = request_ids(&source)?;
     let mut counts = Vec::new();
@@ -742,5 +743,16 @@ mod tests {
         let message = error.to_string();
         let (path, _) = message.split_once(": ").expect("reported path");
         assert_eq!(path, expected.display().to_string());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn report_the_native_census_path_when_it_cannot_be_text() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let root = std::path::Path::new(std::ffi::OsStr::from_bytes(b"cases-\xff"));
+        let error = super::census_path(root, "ruby", "requests.ndjson").expect_err("not UTF-8");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        let path = root.join("ruby.requests.ndjson");
+        assert!(error.to_string().contains(&format!("{path:?}")));
     }
 }
