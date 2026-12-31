@@ -17,8 +17,23 @@ The [Japanese guide](guide.ja.md) covers usage and editing.
 The [coordinate contract](design/geometry.md) explains layout cells and drawing baselines.
 Fonts, rasterization, and drawing remain the caller's responsibility.
 
-Known layout defects remain under investigation, including the [captured geometry counterexample](https://github.com/34dipity/jlreq/issues/45).
+The [geometry regression test](../crates/jlreq/tests/geometry.rs) checks the [captured layout](https://github.com/34dipity/jlreq/issues/45) and the result of reusing the same engine.
 The project doesn't claim complete conformance to [Japanese Industrial Standards (JIS)](https://www.jisc.go.jp/qa/a3-1.html) X 4051.
 Read the [conformance design](design/conformance.md) and [API inventory](public-api.toml) for the declared scope.
 
 See the [architecture](../ARCHITECTURE.md), [security policy](../SECURITY.md), and [contribution guide](../CONTRIBUTING.md) for development.
+
+## Find a rule or a diagnostic
+
+Look up a diagnostic in the [error codes](error-codes.md).
+Use the [policy summaries](decisions/README.md) to find the library's answer to a layout question.
+The [detailed readings](readings/README.md) compare the source passages and the alternatives.
+[Rule observations](design/rule-observations.md) explain which results the suite checks.
+
+## Follow a design decision
+
+The [architecture records](adr/README.md) separate accepted decisions from proposals and superseded records.
+The [changelog](../CHANGELOG.md) describes changes to the public crates.
+
+For shaping, see [buffer reservation](design/shaping-buffer-reservation.md) and [emphasis metrics](design/emphasis-metrics.md).
+The repository checks use a [Rust source parser](design/rust-source-parser.md) and a [workflow reader](design/workflow-parser.md).

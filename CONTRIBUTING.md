@@ -302,9 +302,17 @@ What a comment would say belongs in a name, in the documentation of what it is a
 `just comments` reports every refused line and every source its lexer cannot read.
 Fix each diagnostic and rerun the check.
 
+## Architecture records
+
+Use a descriptive filename under [`docs/adr/`](docs/adr/README.md).
+Put the date and status in the front matter and the decision in the title.
+A superseded record must link to its successor and explain which choice changed.
+Run `just generate` to update the index and `just generate-check` to verify it.
+
 ## Code and comments are in English
 
-The repository — including comments and documentation — is written in English so that the spell checker works and so that adopters outside Japan can read it.
+Write source comments and documentation in English.
+Keep the [Japanese guide](docs/guide.ja.md) in Japanese and match the sections of the [English guide](docs/guide.md).
 Japanese terms of art (kinsoku, mojikumi, oikomi) are used as loanwords with the kanji in parentheses on first use, because they have no accurate English equivalents.
 "First use" means first use *per module*, because rustdoc renders modules in an order the author does not control, so a gloss that lands after the unglossed uses is a gloss nobody reads.
 A term introduced by its English translation instead carries the kanji and the romanization — "hanging punctuation (ぶら下げ, burasage)" — and a term introduced as a loanword carries the kanji alone —
@@ -312,7 +320,9 @@ A term introduced by its English translation instead carries the kanji and the r
 
 Use `ADR-0013` inside source comments and a Markdown link such as `docs/adr/0013` in prose.
 
-The workspace is prepared at `0.1.0` and both product manifests are publishable.
+## Release checks
+
+The workspace includes two libraries and one command-line package at `0.1.0`.
 Release automation remains externally inert: ordinary development must not publish a crate, create a tag or GitHub Release, configure Trusted Publishing, or change repository settings.
 `just release-check` performs the full non-publishing acceptance suite on a clean candidate.
 
