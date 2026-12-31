@@ -495,6 +495,15 @@ fn the_hosted_report_requires_every_reader_profile() {
         Some("target/llvm-cov-target/readers-*.profraw")
     );
     assert_eq!(upload.value("if-no-files-found").as_deref(), Some("error"));
+    let report = job("coverage");
+    let mut before_download = report.steps().iter().take_while(|step| {
+        step.value("uses")
+            .is_none_or(|action| !action.starts_with("actions/download-artifact@"))
+    });
+    assert!(
+        before_download.any(|step| step.value("run").as_deref()
+            == Some("mkdir -p target && mkdir target/reader-parts"))
+    );
     let download = job("coverage")
         .using("actions/download-artifact@")
         .next()
