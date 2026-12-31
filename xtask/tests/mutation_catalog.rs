@@ -48,27 +48,29 @@ fn a_full_run_needs_candidates_for_the_selected_package() {
     assert!(error.to_string().contains("catalog-v1.json"));
 }
 
-fn commands(recipe: &[&str]) -> String {
+fn commands(recipe: &[&str]) -> std::io::Result<String> {
     let output = xtask::command(std::ffi::OsStr::new("just"), &[])
         .args(["--color", "never", "--dry-run"])
         .args(recipe)
-        .output()
-        .expect("plan the mutation check");
-    let plan = String::from_utf8(output.stderr).expect("recipe commands");
-    assert!(output.status.success(), "{plan}");
-    plan
+        .output()?;
+    let plan = String::from_utf8(output.stderr).map_err(std::io::Error::other)?;
+    if output.status.success() {
+        Ok(plan)
+    } else {
+        Err(std::io::Error::other(plan))
+    }
 }
 
 #[test]
 fn only_full_runs_check_their_own_catalog_with_the_pinned_tools() {
-    let setup = commands(&["mutation-setup"]);
+    let setup = commands(&["mutation-setup"]).expect("plan the recipe");
     assert!(setup.contains(
         "rustup toolchain install 1.99.1 --profile minimal --component llvm-tools-preview"
     ));
     assert!(setup.contains("rustup run 1.99.1 cargo fetch --locked"));
     let runner = "rustup run 1.99.1 rust-mutants run --package 'jlreq-core'";
-    let full = commands(&["_mutants", "jlreq-core", "3/4", "ci-3of4"]);
-    let local = commands(&["_mutants", "jlreq-core"]);
+    let full = commands(&["_mutants", "jlreq-core", "3/4", "ci-3of4"]).expect("plan the recipe");
+    let local = commands(&["_mutants", "jlreq-core"]).expect("plan the recipe");
     for plan in [&full, &local] {
         let mut lines = plan.lines();
         let run = lines.next().expect("start the runner");
@@ -78,7 +80,7 @@ fn only_full_runs_check_their_own_catalog_with_the_pinned_tools() {
             .split_once("--run-id '")
             .and_then(|(_, suffix)| suffix.strip_suffix('\''))
             .expect("run ID");
-        assert!(!id.is_empty());
+        assert_ne!(id, "");
         let check = lines.next().expect("check the catalog");
         let path = format!("mutation-catalog 'jlreq-core' 'reports/mutation/{id}/catalog-v1.json'");
         assert!(check.ends_with(&path), "{check}");
@@ -86,7 +88,7 @@ fn only_full_runs_check_their_own_catalog_with_the_pinned_tools() {
     }
     assert!(full.contains("--shard '3/4' --run-id 'ci-3of4'"));
     assert!(!local.contains("--shard"));
-    let smoke = commands(&["_mutants-smoke", "jlreq-core", "main"]);
+    let smoke = commands(&["_mutants-smoke", "jlreq-core", "main"]).expect("plan the recipe");
     assert!(smoke.contains(runner));
     assert!(smoke.contains("--changed-from 'main'"));
     assert!(!smoke.contains("mutation-catalog"));
