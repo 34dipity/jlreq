@@ -705,3 +705,34 @@ fn crate_checksums_use_the_workspace_version() {
     assert!(source.contains("version=${package_id##*#}\nversion=${version##*@}"));
     assert!(source.contains("jlreq-${version}-crates.sha256"));
 }
+
+#[test]
+fn every_checked_crate_and_binary_uses_the_workspace_version() {
+    let source = read(".github/workflows/release-check.yml").expect("read the candidate workflow");
+    assert_eq!(
+        source
+            .matches("package_id=$(cargo pkgid --locked -p xtask)")
+            .count(),
+        2
+    );
+    assert_eq!(
+        source
+            .matches(".metadata.component.version == $version")
+            .count(),
+        2
+    );
+    assert_eq!(
+        source
+            .matches("VERSION: ${{ steps.candidate.outputs.version }}")
+            .count(),
+        2
+    );
+    for name in ["jlreq", "jlreq-core", "jlreq-conformance"] {
+        let stem = format!("target/dist/{name}-${{{{ steps.candidate.outputs.version }}}}");
+        assert!(source.contains(&format!(
+            "subject-path: {stem}.crate\n          sbom-path: {stem}.cdx.json"
+        )));
+    }
+    assert!(source.contains("subject-path: target/dist/*.crate\n"));
+    assert!(source.contains("sbom-path: target/dist/jlreq-${{ steps.candidate.outputs.version }}-${{ matrix.target }}.cdx.json"));
+}
