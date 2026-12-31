@@ -75,12 +75,17 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
             .and_then(|s| s.split_once("\n---\n"))
             .ok_or_else(|| invalid(name, "missing front matter"))?;
         let field = |key: &str| {
-            metadata
+            let mut values = metadata
                 .lines()
-                .find_map(|line| line.strip_prefix(key))
-                .map(str::trim)
+                .filter_map(|line| line.strip_prefix(key))
+                .map(str::trim);
+            let value = values.next();
+            if values.next().is_some() {
+                return Err(invalid(name, &format!("duplicate {key} field")));
+            }
+            Ok(value)
         };
-        let status = field("status:").ok_or_else(|| invalid(name, "missing status"))?;
+        let status = field("status:")?.ok_or_else(|| invalid(name, "missing status"))?;
         if !HEADINGS.iter().any(|(key, _)| *key == status) {
             return Err(invalid(name, "unknown status"));
         }
@@ -93,7 +98,7 @@ fn render(records: &BTreeMap<String, String>) -> io::Result<String> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| invalid(name, "missing title"))?;
-        let date = field("date:");
+        let date = field("date:")?;
         if date.is_some_and(|s| !crate::release::valid_date(s)) {
             return Err(invalid(name, "invalid date"));
         }
@@ -169,5 +174,25 @@ mod tests {
         }
         let cycle = record("[Earlier](before.md) superseded the current choice.");
         assert!(index(link, &cycle).is_err());
+    }
+
+    #[test]
+    fn malformed_metadata_cannot_hide_or_reclassify_a_record() {
+        assert!(render(&BTreeMap::new()).is_err());
+        for source in [
+            "---\nstatus: proposed\nstatus: accepted\n---\n# Choice\n",
+            "---\nstatus: accepted\ndate: 2026-02-01\ndate: 2026-12-31\n---\n# Choice\n",
+            "---\nstatus: proposed\ndate: 2026-02-29\n---\n# Choice\n",
+            "---\nstatus: unknown\n---\n# Choice\n",
+            "---\nstatus: accepted\n---\n## Decision\n",
+            "---\ndate: 2026-01-02\n---\n# Choice\nstatus: accepted\n",
+            "# Choice\nstatus: proposed\n",
+        ] {
+            let records = BTreeMap::from([("choice.md".to_owned(), source.to_owned())]);
+            let result = render(&records);
+            assert!(result.is_err());
+            let error = result.expect_err("malformed decision");
+            assert!(error.to_string().contains("docs/adr/choice.md"));
+        }
     }
 }
