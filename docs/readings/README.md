@@ -64,6 +64,9 @@ Promoted from the second and third engines' observations:
 | [emphasis-inside-a-warichu](emphasis-inside-a-warichu.md) | Where an emphasis mark stands across the line when its base character is on one of a warichu's sublines | No census reaches it; the file names the input |
 | [integer-contract-edges](integer-contract-edges.md) | What a layout reports where an exact number passes the `i32` range a response holds, whether `layout.overfull` reads the exact width or the reported one, which whole number an amount JLReq states in ems becomes at an em the fraction does not divide, and where the reading stops | `just census magnitude` |
 
+Compare the [frame rules](frame-normalization.md) before testing [policy choices](policy-answers-without-a-case.md).
+The [tab example](tab-targets-after-reduction.md) shows how the advance changes when the preceding space shrinks.
+
 ## Compare implementations
 
 The Rust core [classifies characters](../../crates/jlreq-core/src/spec.rs) and [normalizes runs](../../crates/jlreq-core/src/normalize.rs) before it [composes lines](../../crates/jlreq-core/src/pipeline.rs).
