@@ -148,9 +148,7 @@ package:
     cargo package -p jlreq-conformance --locked {{ package_dirty }} --offline --config .cargo/initial-release-patch.toml
     sh scripts/verify-crates.sh
 
-# Ask Cargo to execute its complete crates.io publication preflight while retaining the
-# upload locally. The patch validates jlreq and jlreq-conformance before their first
-# dependencies have appeared in the index; published metadata still carries only version 0.1.0.
+[doc("Use a local patch until the registry indexes the first release and retain the workspace version in published metadata.")]
 [private]
 publish-dry-run:
     cargo publish --dry-run --locked {{ package_dirty }} -p jlreq-core
@@ -347,14 +345,12 @@ fuzz-tmin target input:
 purity:
     cargo run --quiet -p xtask -- purity
 
-# Hold jlreq and jlreq-core to the exact 0.1.0 export surface and all typed Style mappings.
+[doc("Check the public API and typed Style mappings of both libraries.")]
 [private]
 api:
     cargo run --quiet -p xtask -- api
 
-# Before the initial release, hold the local 0.1.0 control in both directions. For every
-# later 0.1.x candidate, additionally compare both public libraries' complete rustdoc APIs
-# with their latest published releases and reject patch-incompatible changes.
+[doc("Check the local API in both directions and compare later candidates with both published libraries.")]
 [private]
 semver:
     sh scripts/check-semver.sh
@@ -472,8 +468,7 @@ conform-documents:
 vocabulary:
     cargo run --quiet -p xtask -- vocabulary
 
-# Hold the prepared 0.1.0 state without performing publication, reject CRLF in tracked UTF-8
-# files, and reject broken local Markdown links (CONTRIBUTING.md).
+[doc("Check the release files, line endings, and local Markdown links before publication.")]
 [private]
 repository:
     cargo run --quiet -p xtask -- repository
@@ -647,7 +642,7 @@ actionlint:
 # Scripts are listed explicitly: the Windows fallback shell does not expand globs, and an unlisted new script failing the gate loudly beats a glob skipping it silently.
 [private]
 shellcheck:
-    shellcheck engines/census-all.sh scripts/check-semver.sh scripts/finalize-release.sh scripts/install-rust-mutants.sh scripts/package-binaries.sh scripts/pre-push-check.sh scripts/verify-crates.sh scripts/verify-release-state.sh
+    shellcheck engines/census-all.sh scripts/check-semver.sh scripts/finalize-release.sh scripts/install-rust-mutants.sh scripts/package-binaries.sh scripts/pre-push-check.sh scripts/verify-crates.sh scripts/verify-release-artifacts.sh scripts/verify-release-state.sh
 
 # Reject high-severity GitHub Actions and Dependabot security findings without
 # granting the auditor network or repository credentials.

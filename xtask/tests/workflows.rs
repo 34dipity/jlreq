@@ -762,3 +762,30 @@ fn a_candidate_must_come_from_main_before_the_workflow_runs_it() {
         assert!(before.contains(check));
     }
 }
+
+#[test]
+fn a_release_checks_each_archive_before_requesting_a_token() {
+    let workflow = read(".github/workflows/release.yml").expect("read the publication workflow");
+    let (checks, _) = workflow
+        .split_once("uses: rust-lang/crates-io-auth-action@")
+        .expect("request a publication token");
+    assert!(checks.contains("attestations: read"));
+    assert!(checks.contains("run: bash scripts/verify-release-artifacts.sh"));
+    let recipes = read("Justfile").expect("read the recipes");
+    assert!(recipes.contains("scripts/verify-release-artifacts.sh"));
+    assert!(!recipes.contains(env!("CARGO_PKG_VERSION")));
+    let script = read("scripts/verify-release-artifacts.sh").expect("read the verification script");
+    for requirement in [
+        "set -euo pipefail",
+        r#"--repo "${GITHUB_REPOSITORY}""#,
+        r#"--signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-check.yml""#,
+        r#"--source-ref refs/heads/main --source-digest "${CANDIDATE_COMMIT}""#,
+        r#"--signer-digest "${CANDIDATE_COMMIT}" --deny-self-hosted-runners"#,
+        "--predicate-type https://cyclonedx.org/bom",
+        ".verificationResult.statement.predicate == $sbom[0]",
+        r#"verify_archive "${stem}.crate" "${stem}.cdx.json""#,
+        r#"verify_archive "${archive}" "${stem}.cdx.json""#,
+    ] {
+        assert!(script.contains(requirement));
+    }
+}
