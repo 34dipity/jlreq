@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # `jlreq`の使い方
 
-`jlreq`はUTF-8の本文とメモリー上のフォントを受け取り、描画順のグリフと物理座標を`TextLayout`にまとめます。
+`jlreq`はUTF-8の本文とフォントのバイト列を受け取り、描画順のグリフと物理座標を`TextLayout`にまとめます。
 組版結果には、本文のバイト範囲、使用フォント、診断も含まれます。
 字形のラスタライズ、PDFやGPUへの出力、描画はレンダラーが担います。
 
@@ -144,7 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `FontResource::synthesis`は合成した太さと傾きを示します。
 合成を適用した後、`transform`で縦書きの回転や縦中横の座標変換を適用します。
 
-`FontResource::metrics`はアセント、ディセント、xハイト、大文字の高さ、下線の位置と太さをemに対する比率で表します。
+`FontResource::metrics`はアセント、ディセント、小文字の高さ（`x_height()`）、大文字の高さ、下線の位置と太さをemに対する比率で表します。
 実効文字サイズを掛けると組版の単位に換算できます。
 
 同じ連なりのグリフは軸値の配列を共有します。
@@ -190,7 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 書体名やスタイルを明示する場合は`register_face`を使います。
 
 `set_fallback_order`でフォントの優先順を設定します。
-異体字シーケンスを含む拡張書記素全体を表示できる最初のフォントを使います。
+異体字シーケンスを含む拡張書記素を丸ごと表示できる最初のフォントを使います。
 該当するフォントがなければ、本文の範囲を保持し、主フォントの`.notdef`を置いて`font.missing-glyph`を報告します。
 未登録の書体名を指定すると`font.unknown-family`を報告します。
 
@@ -247,7 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### 段落の設定
 
-`ParagraphStyle`は指定範囲に完全に収まる段落にだけ適用します。
+段落全体が指定範囲に収まる場合だけ、`ParagraphStyle`を適用します。
 行長、そろえ、組版方針、字下げ、段落末の孤立行の扱い、タブの停止位置を変更できます。
 文書全体の既定値は`LayoutOptions`の`with_first_line_indent`、`with_widow`、`with_tab_stops`で指定します。
 
@@ -367,7 +367,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 入力に誤りがある場合や資源の上限に達した場合は、`LayoutError`を返し、組版結果の一部が残ることはありません。
 `code()`はエラーの識別子を返します。
 `message()`は説明を、`range()`は原因となるバイト範囲を返します。
-説明や範囲を持たないエラーでは対応するメソッドが`None`を返します。
+説明がなければ`message()`が、範囲がなければ`range()`が`None`を返します。
 グリフの欠落、行のあふれ、段落末の孤立行、未知の書体名は`TextLayout::diagnostics`で確認できます。
 
 [エラーコード一覧](error-codes.md)は、[組版エラー](error-codes.md#composition-errors)と[組版結果に伴う診断](error-codes.md#layout-diagnostics)を区別します。
@@ -561,7 +561,8 @@ JIS X 4051への完全な適合は表明していません。
 ソースのルートで`just check`を実行すると、書式や設計上の制約を検査できます。
 `just test`はワークスペースのテストと文書内のテストを実行します。
 `just examples`は文書の用例を検査します。
-`just package`は3クレートを個別に検査し、`just release-check`は公開前の受け入れ検査を実行します。
+`just package`は3クレートを個別に検査します。
+公開前の受け入れ検査には`just release-check`を使います。
 検査でクレートを公開する操作はありません。
 
 [エラーコード一覧](error-codes.md)、[公開API](public-api.toml)、[APIの設計](design/api-spine.md)に各識別子の意味を記載しています。
