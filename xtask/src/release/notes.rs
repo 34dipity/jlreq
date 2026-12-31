@@ -23,7 +23,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     if !super::valid_date(date) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "expected a calendar date in YYYY-MM-DD format",
+            format!("{date} is not a valid calendar date in YYYY-MM-DD format"),
         ));
     }
     let path = shared::workspace_root()?.join("CHANGELOG.md");
@@ -44,7 +44,7 @@ fn prepare(source: &str, version: &str, date: &str) -> io::Result<String> {
         )));
     }
     let title = format!("{HEADING}\n\nNothing yet.\n\n## [{version}] - {date}\n");
-    let links = format!(
+    let references = format!(
         "{LINK} {REPOSITORY}/compare/{tag}...HEAD\n[{version}]: {REPOSITORY}/releases/tag/{tag}"
     );
     let mut lines = source.lines().peekable();
@@ -64,7 +64,7 @@ fn prepare(source: &str, version: &str, date: &str) -> io::Result<String> {
                 return Err(io::Error::other("duplicate or misplaced Unreleased link"));
             }
             link = true;
-            notes.push_str(&links);
+            notes.push_str(&references);
         } else {
             notes.push_str(line);
         }

@@ -3,10 +3,8 @@
 
 //! Keep release preparation and the checks before publication on the same workspace version.
 
-pub(crate) mod notes;
-
 pub(crate) mod archives;
-
+pub(crate) mod notes;
 pub(crate) mod semver;
 
 pub(crate) const PRODUCTS: [&str; 3] = ["jlreq-core", "jlreq", "jlreq-conformance"];
@@ -14,14 +12,16 @@ pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub(crate) fn valid_date(date: &str) -> bool {
     let mut parts = date.split('-');
-    let mut field = |width: usize| {
-        let part = parts.next()?;
-        if part.len() != width || !part.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        part.parse::<u16>().ok()
+    let digits = |field: Option<&str>, width: usize| {
+        field
+            .filter(|text| text.len() == width && text.bytes().all(|byte| byte.is_ascii_digit()))
+            .map(str::parse::<u16>)
     };
-    let (Some(year), Some(month), Some(day)) = (field(4), field(2), field(2)) else {
+    let (Some(Ok(year)), Some(Ok(month)), Some(Ok(day))) = (
+        digits(parts.next(), 4),
+        digits(parts.next(), 2),
+        digits(parts.next(), 2),
+    ) else {
         return false;
     };
     let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
@@ -42,7 +42,7 @@ mod tests {
         let result =
             crate::gate("release-notes").map(|gate| (gate.run)(&["2026-02-29".to_owned()]));
         assert!(
-            matches!(result, Some(Err(error)) if error.kind() == std::io::ErrorKind::InvalidInput)
+            matches!(result, Some(Err(error)) if error.kind() == std::io::ErrorKind::InvalidInput && error.to_string().contains("2026-02-29"))
         );
     }
 
