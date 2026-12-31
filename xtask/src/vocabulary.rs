@@ -124,20 +124,12 @@ const HOUSE_KEYS: [&str; 3] = ["term", "rule", "why"];
 /// What an `[[english]]` entry carries.
 const ENGLISH_KEYS: [&str; 3] = ["term", "near", "why"];
 
-/// Paths whose contents are somebody else's spelling, or this gate's own account of a spelling it rejects.
-///
-/// The vendored snapshot and its machine-written readings quote W3C and Unicode verbatim;
-/// `DEVELOPMENT-HISTORY.md` is an archival log of what was written at the time, and correcting a word there would make the record false.
-///
-/// The last three are this gate, the derivation it reads, and the release notes.
-/// A rejection notice has to be able to quote what it rejects: both modules document the defect they were written for by naming the misspelling, the truncated okurigana and the term each one stands for, and an entry saying which spelling was corrected has to name the one it replaced or it says nothing a reader can act on.
-/// A scan that could not tell a defect from the record of one would leave the gate unable to explain itself.
-/// `typos.toml` already excludes `CHANGELOG.md` for its own reasons; the rest of the exemption is narrow on purpose — it covers the two files a reviewer reading this gate is already reading, and nothing else.
-const EXEMPT: [&str; 7] = [
+/// The specification files preserve source spellings.
+/// Release notes and the vocabulary check may quote a spelling to explain a correction.
+const EXEMPT: [&str; 6] = [
     "spec/snapshot/",
     "spec/derived/",
     "spec/upstream/",
-    "DEVELOPMENT-HISTORY.md",
     "CHANGELOG.md",
     "xtask/src/vocabulary.rs",
     "xtask/src/terms.rs",
@@ -1310,5 +1302,18 @@ mod tests {
                 term.spellings()
             );
         }
+    }
+
+    #[test]
+    fn only_the_changelog_can_quote_superseded_terms_in_markdown() {
+        let documents = super::EXEMPT
+            .into_iter()
+            .filter(|name| {
+                std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext == "md")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(documents, ["CHANGELOG.md"]);
     }
 }
