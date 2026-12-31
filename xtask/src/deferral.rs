@@ -2,44 +2,11 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The conformance deferral ledger: `docs/conformance-deferrals.toml`.
+//! Compare the coverage ledger with the inventory and the cases under [ADR 0013](../../docs/adr/0013-rules-are-addressed-by-specification-address.md).
 //!
-//! CONTRIBUTING.md states that a rule without a conformance case is incomplete, and [ADR 0013](../../docs/adr/0013-rules-are-addressed-by-specification-address.md) makes that arithmetic.
-//! The `conform` gate subtracts the rules declared by paragraph cases from the inventory in `spec/derived/rules.tsv`.
-//! The inventory is generated whole — every rule of §3 and of Appendices B through F at once — while the suite is maintained as a black-box artifact.
-//!
-//! Without a place to write that down, a gate could only choose between two false sentences: that the rules are covered, by weakening the subtraction until the remainder disappeared, or that the workspace is broken, by failing over a milestone that has not happened yet.
-//! So a rule is in exactly one of five states, and this module makes every state explicit:
-//!
-//! - **covered** — a case names it, or a `covers` family credits it;
-//! - **deferred** — a `[[deferred]]` table names it and the milestone that will cover it;
-//! - **editorial** — evidence shows that it advises an editor, not the layout engine;
-//! - **non-observable** — evidence shows that JLReq requires no distinguishable output;
-//! - **uncovered** — none of these, which is a violation naming the rule.
-//!
-//! Deferred is not exempt, and three things keep it from becoming so.
-//! The count is reported on every run, per milestone, so the debt is stated in numbers on a green run rather than being a silence.
-//! The milestone must be one `ROADMAP.md` declares, so an entry cannot name a schedule that does not exist; that document is what a milestone *is*, and this one only names one (ADR 0019).
-//! And the entry expires by itself: the moment a case names the rule, the rule is covered and the deferral is a violation, because a claim about the future that the present has already answered is a stale claim.
-//! Deleting the entry is the reviewable act that says the rule now has a case.
-//!
-//! # The other half of the subtraction
-//!
-//! A deferral says which milestone will cover a rule.
-//! Nothing said which milestone already *does*, and that asymmetry was a hole a whole milestone's work could fall through: a rule whose case this milestone owed could be given a `[[deferred]]` entry naming a later one and every gate stayed green, because the only thing the subtraction knew was that the rule was spoken for.
-//! The prose that named the rules M0 answers lived in the ledger's own header, where no gate could read it.
-//!
-//! `[[owned]]` is that half written down.
-//! An entry names a rule whose case a milestone has already written, and it is held to the opposite invariant from a deferral: the rule must be **covered** now, and it must not be deferred by anything.
-//! Removing the case then fails rather than passing, and parking the rule in a later milestone fails as well, so the reviewable act is the same in both directions.
-//!
-//! What is deliberately not checked is that the milestone named is the *right* one.
-//! Nothing mechanical can know that, which is why every entry carries a `why` a reviewer can disagree with and why the file is owned by the code owners.
-//! Nothing here reads which milestone the workspace is currently writing either, so this module can neither bless nor refuse a deferral naming it; what makes such an entry visible is the census, and what ends it is a case.
-//!
-//! The reader is hand-rolled and its line primitives are `shared`'s, so this file uses the same small checked grammar as the other repository controls.
-//!
-//! See `docs/conformance-deferrals.toml`, `docs/design/conformance.md` and `docs/adr/0013-rules-are-addressed-by-specification-address.md`.
+//! Each rule has one entry.
+//! An owned rule needs a case, and every case credits only owned rules.
+//! An editorial or non-observable entry must cite the specification.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -120,8 +87,8 @@ pub(crate) struct Milestones {
 pub(crate) struct Reference<'a> {
     /// Every address the rule inventory names, when it has been generated.
     pub(crate) inventory: Option<&'a BTreeSet<String>>,
-    /// Every rule the conformance suite covers today, families included, when the caller has read the suite.
-    /// `None` is a check that did not run rather than a suite covering nothing, which is the same convention `inventory` uses: the two findings that compare against it — a stale deferral and an owned rule without a case — would otherwise be answered by a reader that never opened the cases directory.
+    /// Addresses covered by the suite, including the members of each family.
+    /// A missing set records that the caller has not read the suite.
     pub(crate) covered: Option<&'a BTreeSet<&'a str>>,
     /// The milestones `ROADMAP.md` declares.
     pub(crate) milestones: &'a Milestones,
@@ -194,10 +161,7 @@ impl Ledger {
             .collect()
     }
 
-    /// The rules the ledger records a milestone as already covering.
-    ///
-    /// Read by the gate that owns this file and by nothing else: an owned rule is covered by a case, so it is not a third state of the subtraction.
-    /// What the entry adds is the obligation, which is checked against the suite rather than assumed.
+    /// Rules that require a case in the suite.
     pub(crate) fn owned(&self) -> BTreeSet<&str> {
         self.entries
             .iter()
@@ -221,9 +185,7 @@ impl Ledger {
     pub(crate) fn examine(&self, reference: Reference<'_>) -> Vec<String> {
         if !self.present {
             return vec![format!(
-                "{LEDGER} is missing; it is where a rule a later milestone covers is \
-                 declared, and an absent ledger is not an empty one — without it every \
-                 inventoried rule without a case is uncovered (ADR 0013)"
+                "{LEDGER} is missing. Record the coverage of each inventoried rule (ADR 0013)."
             )];
         }
         let mut found = self.problems.clone();
@@ -246,11 +208,7 @@ impl Ledger {
         found
     }
 
-    /// Every rule the suite covers that this file does not say a milestone covers.
-    ///
-    /// The ledger tables are a total accounting of the inventory, and this is the half that keeps covered rules total.
-    /// Without it a case could credit a rule to nobody: `kind` alone decides which layer a case asks, so publishing a boundary case for a rule no layer of this workspace answers credited the rule to the coverage gate and put nothing in front of a reviewer.
-    /// Both routes now end at the same file and the same `why`.
+    /// The ledger must acknowledge every observable rule in the suite.
     fn unrecorded(&self, reference: Reference<'_>) -> Vec<String> {
         let Some(covered) = reference.covered else {
             return Vec::new();
@@ -294,9 +252,7 @@ impl Ledger {
     }
 }
 
-/// Check one entry against the inventory, the roadmap and the suite.
-///
-/// Four findings, and each of them is a way the entry has stopped being true rather than a matter of taste: it defers a rule that is not in the address grammar, or a rule the inventory does not carry, or to a milestone the roadmap does not declare, or a rule a case already covers.
+/// Match each canonical address to the inventory and check the evidence from cases.
 fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
     let Deferral {
         table,
@@ -307,7 +263,7 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
     let mut found = Vec::new();
     if !is_address(rule) {
         found.push(format!(
-            "{LEDGER}:{line}: defers `{rule}`, which is not a specification address in the \
+            "{LEDGER}:{line}: names `{rule}`, which is not a specification address in the \
              canonical rendering (ADR 0013: `3.1.9`, `B.2#3`, `B.1@cl-05,cl-05`)"
         ));
     } else if reference
@@ -315,8 +271,8 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
         .is_some_and(|inventory| !inventory.contains(rule.as_str()))
     {
         found.push(format!(
-            "{LEDGER}:{line}: defers rule `{rule}`, which the rule inventory does not \
-             contain; a deferral of a rule that does not exist defers nothing (ADR 0013)"
+            "{LEDGER}:{line}: names rule `{rule}`, which the rule inventory does not \
+             contain (ADR 0013)"
         ));
     }
     if *table == OWNED
@@ -340,8 +296,7 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
     }
     if *table == OWNED && !covered.contains(rule.as_str()) {
         found.push(format!(
-            "{LEDGER}:{line}: records rule `{rule}` as one `{milestone}` covers, and no \
-             conformance case names it (ADR 0013)"
+            "{LEDGER}:{line}: no conformance case covers owned rule `{rule}` (ADR 0013)"
         ));
     }
     found
@@ -714,8 +669,7 @@ why = "This is advice for the author rather than a layout result."
         assert!(
             found
                 .iter()
-                .any(|message| message.contains("and no conformance case names it")),
-            "{found:#?}"
+                .any(|message| message.contains("no conformance case covers owned rule `3.1.9`"))
         );
     }
 
