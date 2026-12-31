@@ -1572,18 +1572,14 @@ mod tests {
         let index = shared::workspace_root()
             .expect("the workspace")
             .join("docs/adr/README.md");
-        let before = fs::read_to_string(&index).ok();
-        let result = super::run(&["--check-architecture-index".to_owned()]);
-        assert!(result.is_ok());
-        let problems = result.expect("read the decisions");
-        if before.is_none() {
-            assert!(
-                problems
-                    .iter()
-                    .any(|line| line.contains("docs/adr/README.md"))
-            );
-        }
-        assert_eq!(fs::read_to_string(index).ok(), before);
+        let before = fs::read_to_string(&index).expect("the checked-in index");
+        let problems =
+            super::run(&["--check-architecture-index".to_owned()]).expect("read the decisions");
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(
+            fs::read_to_string(index).expect("the unchanged index"),
+            before
+        );
     }
 
     #[test]
@@ -1604,8 +1600,11 @@ mod tests {
                 .collect()
         };
         let summaries = names("docs/decisions")?;
-        assert!(!summaries.is_empty());
-        assert_eq!(summaries, names("docs/readings")?);
+        if summaries.is_empty() || summaries != names("docs/readings")? {
+            return Err(io::Error::other(
+                "expected a matching reading for every summary",
+            ));
+        }
         let targets = |document: &str| -> io::Result<BTreeSet<String>> {
             Ok(local_links(&fs::read_to_string(root.join(document))?)
                 .into_iter()
@@ -1627,8 +1626,11 @@ mod tests {
                 missing.push(format!("missing reading for {name}"));
             }
         }
-        assert_eq!(missing, Vec::<String>::new());
-        Ok(())
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(io::Error::other(missing.join("\n")))
+        }
     }
 
     #[test]

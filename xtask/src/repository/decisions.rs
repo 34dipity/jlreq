@@ -193,15 +193,15 @@ mod tests {
             "[Self](before.md) superseded the earlier choice.",
             "~~~md\n[Current](current.md) superseded the earlier choice.\n~~~",
         ] {
-            assert!(index(ending, successor).is_err());
+            index(ending, successor).expect_err("missing or invalid successor");
         }
         let cycle = record("[Earlier](before.md) superseded the current choice.");
-        assert!(index(link, &cycle).is_err());
+        index(link, &cycle).expect_err("a cycle");
     }
 
     #[test]
     fn malformed_metadata_cannot_hide_or_reclassify_a_record() {
-        assert!(render(&BTreeMap::new()).is_err());
+        render(&BTreeMap::new()).expect_err("no decisions");
         for source in [
             "---\nstatus: proposed\nstatus: accepted\n---\n# Choice\n",
             "---\nstatus: accepted\ndate: 2026-02-01\ndate: 2026-12-31\n---\n# Choice\n",
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(write(), Vec::<String>::new());
         assert_eq!(read(record), body);
         assert_eq!(read("docs/other.md"), "Outside the index.");
-        assert!(execute("--write").is_err());
+        execute("--write").expect_err("unknown argument");
     }
 
     #[test]
@@ -263,9 +263,9 @@ mod tests {
         let result = super::successor("earlier.md", chosen);
         assert!(result.is_ok());
         assert_eq!(result.expect("one successor"), "current.md");
-        assert!(super::successor("earlier.md", related).is_err());
+        super::successor("earlier.md", related).expect_err("no successor");
         let ambiguous = "Superseded by [A](a.md).\nSuperseded by [B](b.md).";
-        assert!(super::successor("earlier.md", ambiguous).is_err());
+        super::successor("earlier.md", ambiguous).expect_err("two successors");
     }
 
     #[test]
