@@ -157,12 +157,12 @@ OpenTypeタグは`0x20..=0x7e`の4バイトで、空白は末尾の埋め合わ�
 空白の送り幅、ルビなどの注釈セル、空行のブロック軸方向の寸法も含みます。
 字形に合わせてクリッピングや衝突判定を行う場合は、選んだ書体、文字サイズ、軸値、合成状態からレンダラーで輪郭の境界を求めます。
 
-## 組版ポリシー（Style）
+## 組版方針
 
-JLReq 2020 が選択肢として示すすべての項目 — 禁則の厳しさ、ぶら下げ、ルビのはみ出し、詰め伸ばしの優先順など — は、型付きの `Style` 1値にまとまっています。
-`Style::jlreq_2020()`（既定）のほか、`book_2020()`、`magazine_2020()`、
-`newspaper_2020()`、`jis_reading_2020()` の公開プロファイルがあり、
-`StyleBuilder` で個別の選択だけを上書きできます。
+`Style`は禁則の強さ、ぶら下げ、ルビのはみ出し、詰め伸ばしの優先順などを指定します。
+既定値は`Style::jlreq_2020()`です。
+用途に応じて`book_2020()`、`magazine_2020()`、`newspaper_2020()`、`jis_reading_2020()`も選べます。
+`StyleBuilder`を使うと項目ごとに設定を上書きできます。
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, Style};
@@ -182,24 +182,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## span、縦書き、9つの行内構造
+## フォント、フォールバック、縦書き、双方向テキスト
 
-`DocumentBuilder` はUTF-8バイト範囲に `SpanStyle` を設定し、明示改行（必須・任意・禁止）、9つのJLReq構造を型付きで受け付けます。
-ルビ・圏点・合印・添え字の注釈文字列は自動でシェーピングされます。
-振分けは範囲内のクラスタを自動で均等割りするので、
-分割位置を自分で決めたいときだけ `mandatory_break` を範囲内に置きます。
+`FontLibrary::register_font`はフォントの`name`テーブルから書体名を読み取ります。
+`SpanStyle::with_family`で登録名を指定できます。
+書体名やスタイルを明示する場合は`register_face`を使います。
 
-| 構造 | ビルダーメソッド |
-| --- | --- |
-| モノ／グループ／熟語ルビ | `mono_ruby`, `group_ruby`, `jukugo_ruby`, 明示runの `ruby` |
-| 縦中横 | `tate_chu_yoko` |
-| 圏点 | `emphasis_dots` |
-| 割注 | `warichu` |
-| 振分け | `furiwake` |
-| 字取り | `jidori` |
-| 合印 | `reference_mark` |
-| 添え字 | `script`（上付き・下付きは配置に反映されます） |
-| 数式 | `formula` |
+`set_fallback_order`でフォントの優先順を設定します。
+異体字シーケンスを含む拡張書記素全体を表示できる最初のフォントを使います。
+該当するフォントがなければ、本文の範囲を保持し、主フォントの`.notdef`を置いて`font.missing-glyph`を報告します。
+未登録の書体名を指定すると`font.unknown-family`を報告します。
+
+縦書きのラテン文字の回転や縦中横の位置も物理座標で表します。
+行内の表示順は[Unicode Standard Annex #9](https://www.unicode.org/reports/tr9/tr9-51.html)に従います。
+
+## 型付き文書と9種類の行内構造
+
+`DocumentBuilder`はUTF-8のバイト範囲に`SpanStyle`を設定し、改行する位置、改行できる位置、改行を禁じる位置を指定できます。
+`build`は呼び出した時点の内容を文書にコピーします。
+
+モノルビは`mono_ruby`、熟語ルビは`jukugo_ruby`、グループルビは`group_ruby`で指定します。
+親文字と読みの対応を明示する場合は`ruby`を使います。
+`mono_ruby`と`jukugo_ruby`には親文字の書記素ごとに読みを渡します。
+
+縦中横は`tate_chu_yoko`、圏点は`emphasis_dots`、割注は`warichu`、振分けは`furiwake`で指定します。
+振分けは範囲内のクラスタを均等に配分します。
+分割位置を指定する場合は範囲内に`mandatory_break`を置きます。
+
+字取りは`jidori`、合印は`reference_mark`、添え字は`script`、数式は`formula`で指定します。
+`jlreq`はルビ、圏点、合印、添え字の注釈文字列もシェーピングします。
 
 ```rust no_run
 use jlreq::{
@@ -228,15 +239,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`SpanStyle` は書体（family）、サイズ、言語、OpenType機能・可変軸に加えて、意味役割（`TextRole`: 小数点、位取り、文中・文末の区切り約物など。
-`Plain` は推論自体を止めます）と仮想ボディ（`MetricsFrame`: 全角・プロポーショナル・半角。
-既定のヒューリスティクスが判定しない文字種の逃げ道です）を指定できます。
+`SpanStyle`で書体、文字サイズ、言語、OpenTypeの機能、可変軸を指定できます。
+`TextRole`で小数点、位取り、文中や文末の区切り約物などの役割を指定します。
+`Plain`を選ぶと役割を推測しません。
+`MetricsFrame`で仮想ボディを全角、プロポーショナル、半角から選べます。
 
-## 段落スタイル（字下げ・版面・そろえ・widow）
+### 段落の設定
 
-`ParagraphStyle` は、範囲が完全に含む各段落へ、版面（行長）、そろえ、組版ポリシー、
-字下げ、段落末の孤立行（widow）方針、タブストップを個別に上書きします。
-文書全体の既定値は `LayoutOptions` 側の `with_first_line_indent` / `with_widow` / `with_tab_stops` です。
+`ParagraphStyle`は指定範囲に完全に収まる段落にだけ適用します。
+行長、そろえ、組版方針、字下げ、段落末の孤立行の扱い、タブの停止位置を変更できます。
+文書全体の既定値は`LayoutOptions`の`with_first_line_indent`、`with_widow`、`with_tab_stops`で指定します。
 
 ```rust no_run
 use jlreq::{
@@ -281,10 +293,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## タブ組（小数点そろえを含む）
+### タブ組
 
-`with_tab_width` の等間隔ラダーに加えて、`TabStop` で明示位置と4種のそろえ（開始・中央・終了・指定文字＝小数点そろえ）を指定できます。
-単位は他の長さと同じ量子化済み `f32` です。
+`with_tab_width`でタブの間隔を一定にできます。
+`TabStop`では停止位置と、開始、中央、終了、指定文字のいずれかのそろえ方を指定します。
+小数点でそろえるには指定文字に小数点を選びます。
 
 ```rust no_run
 use jlreq::{FontLibrary, FontSize, LayoutOptions, LineExtent, TabAlignment, TabStop};
@@ -307,15 +320,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
-
-## フォント登録とフォールバック
-
-`register_font` はフォント自身の `name` テーブルから書体名を導出するので、そのまま `SpanStyle::with_family` の対象になります。
-明示のメタデータが必要なときは `register_face` を使ってください。
-primaryは `.notdef` の供給元になり、
-`set_fallback_order` で優先順を固定できます。
-拡張書記素（異体字シーケンスを含む）を丸ごとカバーする最初のフォントが選ばれ、どれも覆えない場合は範囲を保持したまま primaryの `.notdef` が出力され、`font.missing-glyph` が診断として報告されます。
-どのフォントも名乗らない書体を要求したspanには `font.unknown-family` が報告されます。
 
 ## 編集UI（キャレット・選択・単語）
 
