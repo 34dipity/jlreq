@@ -1927,6 +1927,33 @@ mod tests {
         ));
     }
 
+    fn check_release_history(root: &Path, version: &str) {
+        let history = root.join("CHANGELOG.md");
+        let current = format!("## [{version}] - 2026-12-31");
+        let earlier = "## [0.0.12] - 2026-12-30\n## [0.0.9] - 2026-12-29";
+        let check_headings = |entries: &str| {
+            let notes = format!("## [Unreleased]\n\n{entries}\n");
+            crate::write::file(&history, notes.as_bytes()).expect("write release notes");
+            release_ready_state_violations(root)
+                .expect("check release notes")
+                .is_empty()
+        };
+        assert!(check_headings(earlier));
+        assert!(check_headings(&format!("{current}\n{earlier}")));
+        for invalid in [
+            format!("{current}\n{current}"),
+            format!("{earlier}\n{current}"),
+            format!("{current}\n## [Unreleased]"),
+            format!("{current}\n## [0.0.8] - 2026-02-29"),
+            format!("{current}\n## [0.0.08] - 2026-12-01"),
+            format!("{current}\n## [0.0] - 2026-12-01"),
+            format!("## [{version}.1] - 2026-12-31"),
+        ] {
+            assert!(!check_headings(&invalid), "{invalid}");
+        }
+        assert!(check_headings(""));
+    }
+
     #[test]
     fn products_inherit_the_candidate_and_require_the_local_core() {
         let version = env!("CARGO_PKG_VERSION");
@@ -1953,12 +1980,8 @@ mod tests {
         let root = fixture.path();
         let check = || release_ready_state_violations(root);
         assert_eq!(check().expect("read valid manifests"), Vec::<String>::new());
-        let with_notes = |source: &str| {
-            source
-                .lines()
-                .map(|line| format!("{line} # local note\n"))
-                .collect::<String>()
-        };
+        let with_notes =
+            |source: &str| format!("{} # local note", source.replace('\n', " # local note\n"));
         for (path, contents) in [("Cargo.toml", &workspace), (manifest, &consumer)] {
             crate::write::file(&root.join(path), with_notes(contents).as_bytes())
                 .expect("write a commented manifest");
@@ -1972,28 +1995,7 @@ mod tests {
             "[package]",
             "name = \"a#b\""
         ));
-        let history = root.join("CHANGELOG.md");
-        let current = format!("## [{version}] - 2026-12-31");
-        let earlier = "## [0.0.12] - 2026-12-30\n## [0.0.9] - 2026-12-29";
-        let check_headings = |entries: &str| {
-            let notes = format!("## [Unreleased]\n\n{entries}\n");
-            crate::write::file(&history, notes.as_bytes()).expect("write release notes");
-            check().expect("check release notes").is_empty()
-        };
-        assert!(check_headings(earlier));
-        assert!(check_headings(&format!("{current}\n{earlier}")));
-        for invalid in [
-            format!("{current}\n{current}"),
-            format!("{earlier}\n{current}"),
-            format!("{current}\n## [Unreleased]"),
-            format!("{current}\n## [0.0.8] - 2026-02-29"),
-            format!("{current}\n## [0.0.08] - 2026-12-01"),
-            format!("{current}\n## [0.0] - 2026-12-01"),
-            format!("## [{version}.1] - 2026-12-31"),
-        ] {
-            assert!(!check_headings(&invalid), "{invalid}");
-        }
-        assert!(check_headings(""));
+        check_release_history(root, version);
         for changed in [
             consumer.replace("version.workspace", "rust-version.workspace"),
             consumer.replace(version, "0.0.0"),
