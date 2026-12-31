@@ -415,16 +415,14 @@ impl Suite {
             return lines;
         }
         if let Some(inventory) = self.rules.as_ref() {
-            let (with_case, deferred, classified, neither) = split(
+            let (with_case, classified, uncovered) = split(
                 inventory,
                 &self.covered(cases),
-                &self.deferrals.rules(),
                 &self.deferrals.classified(),
             );
             lines.push(format!(
                 "checked coverage: {with_case} of {total} inventoried rule(s) have a case, \
-                 {deferred} are deferred to a later milestone, {classified} are classified \
-                 editorial/non-observable, {neither} are none of these",
+                 {classified} have classifications, {uncovered} are uncovered",
                 total = inventory.len()
             ));
         }
@@ -715,23 +713,21 @@ fn optimal_search_census(cases: &[Case]) -> String {
     )
 }
 
-/// How the inventory divides into its four observable accounting states.
-///
-/// A rule that is both covered and deferred counts as covered here, because it is: the deferral is the thing that has gone stale, and `Ledger::examine` reports it as such rather than this line reporting the same fact as a second number.
+/// Count a rule with conflicting classifications only once.
+/// The ledger reports the conflict separately.
 fn split(
     inventory: &BTreeSet<String>,
     covered: &BTreeSet<&str>,
-    deferred: &BTreeSet<&str>,
     classified: &BTreeSet<&str>,
-) -> (usize, usize, usize, usize) {
-    let coverage = [covered, deferred, classified];
+) -> (usize, usize, usize) {
+    let coverage = [covered, classified];
     let count = |kind| {
         inventory
             .iter()
             .filter(|rule| coverage.iter().position(|set| set.contains(rule.as_str())) == kind)
             .count()
     };
-    (count(Some(0)), count(Some(1)), count(Some(2)), count(None))
+    (count(Some(0)), count(Some(1)), count(None))
 }
 
 /// One case, kept for the checks that span cases.
@@ -5302,8 +5298,9 @@ why = "The choice in spec/snapshot/index.html has no visible effect."
         assert!(found.is_empty(), "{found:#?}");
         let census = suite.census(&cases);
         assert!(
-            census.iter().any(|line| line
-                .contains("2 are classified editorial/non-observable, 0 are none of these")),
+            census
+                .iter()
+                .any(|line| line.contains("2 have classifications, 0 are uncovered")),
             "{census:#?}"
         );
     }
@@ -5567,8 +5564,8 @@ why = "The choice in spec/snapshot/index.html has no visible effect."
         assert!(
             census
                 .iter()
-                .any(|line| line.contains("rule(s) to a later milestone: ")),
-            "the deferral census is printed on every run, green or not: {census:#?}"
+                .any(|line| line.contains(" owned, ") && line.contains(" editorial, ")),
+            "{census:#?}"
         );
         assert!(
             census.iter().any(

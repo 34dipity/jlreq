@@ -276,57 +276,27 @@ impl Ledger {
         )]
     }
 
-    /// What the ledger states, whether or not anything was found.
-    ///
-    /// Printed on every run, because a deferral that is not counted out loud is an exemption.
-    /// The per-milestone breakdown is what makes the debt legible as a schedule rather than as one number that only ever grows.
-    /// It counts the entries that actually defer something, so the parts sum to the total and an entry naming no rule is a violation rather than a number.
+    /// Count the rules in each category independently of the case totals.
     pub(crate) fn census(&self, inventory: Option<&BTreeSet<String>>) -> String {
         if !self.present {
-            return format!("{LEDGER} does not exist, so no rule is deferred");
+            return format!("{LEDGER} does not exist");
         }
-        let deferred = self.rules();
-        let by_milestone = self.count_by_milestone(|entry| {
-            entry.table == TABLE && deferred.contains(entry.rule.as_str())
-        });
-        let of = match inventory {
-            Some(inventory) => format!(" of the {total} inventoried", total = inventory.len()),
-            None => String::new(),
+        let count = |table| {
+            self.entries
+                .iter()
+                .filter(|entry| entry.table == table)
+                .count()
         };
-        let owned = self.count_by_milestone(|entry| entry.table == OWNED);
-        let editorial = self
-            .entries
-            .iter()
-            .filter(|entry| entry.table == EDITORIAL)
-            .count();
-        let non_observable = self
-            .entries
-            .iter()
-            .filter(|entry| entry.table == NON_OBSERVABLE)
-            .count();
+        let total = inventory.map_or_else(String::new, |rules| {
+            format!(" of {} inventoried rules", rules.len())
+        });
         format!(
-            "{LEDGER} defers {count}{of} rule(s) to a later milestone: {by_milestone}; and \
-             classifies {editorial} editorial and {non_observable} non-observable rule(s); \
-             and records {owned_count} as covered by a milestone already written: {owned}",
-            count = deferred.len(),
-            owned_count = self.owned().len()
+            "{LEDGER} records {}{total} ({} owned, {} editorial, {} non-observable)",
+            self.entries.len(),
+            count(OWNED),
+            count(EDITORIAL),
+            count(NON_OBSERVABLE)
         )
-    }
-
-    /// Report milestones in lexical order with the number of matching rules.
-    fn count_by_milestone(&self, matches: impl Fn(&Deferral) -> bool) -> String {
-        let mut milestones = self
-            .entries
-            .iter()
-            .filter(|entry| matches(entry))
-            .map(|entry| entry.milestone.as_str())
-            .collect::<Vec<_>>();
-        milestones.sort_unstable();
-        milestones
-            .chunk_by(|a, b| a == b)
-            .filter_map(|group| group.first().map(|name| format!("{name} {}", group.len())))
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 }
 
@@ -609,18 +579,32 @@ why = "Two conditional spaces rather than one amount."
     }
 
     #[test]
+    fn counts_include_cases_and_both_kinds_of_exceptions() {
+        let ledger = Ledger::of(
+            r#"[[owned]]
+rule = "3.1.9"
+milestone = "M2"
+why = "A case exercises the rule."
+[[editorial]]
+rule = "B.2#3"
+why = "See the advice in spec/snapshot/index.html."
+"#,
+        );
+        assert!(
+            ledger
+                .census(Some(&inventory()))
+                .contains("2 of 2 inventoried rules (1 owned, 1 editorial, 0 non-observable)")
+        );
+    }
+
+    #[test]
     fn a_well_formed_ledger_defers_what_it_names() {
         let ledger = Ledger::of(LEDGER);
         let found = examine(&ledger, &BTreeSet::new());
         assert!(found.is_empty(), "{found:#?}");
         assert_eq!(ledger.rules(), BTreeSet::from(["3.1.9", "B.2#3"]));
-        let inventory = inventory();
-        let census = ledger.census(Some(&inventory));
-        assert!(
-            census.contains("defers 2 of the 2 inventoried rule(s)")
-                && census.contains("M1 1, M2 1"),
-            "the debt is counted per milestone on every run: {census}"
-        );
+        let census = ledger.census(Some(&inventory()));
+        assert!(census.contains("0 owned, 0 editorial, 0 non-observable"));
     }
 
     #[test]
