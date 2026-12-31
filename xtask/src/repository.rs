@@ -4,6 +4,8 @@
 
 //! Repository-wide checks that do not belong to a Cargo package.
 
+mod decisions;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
@@ -58,6 +60,9 @@ fn write_trace_support(root: &Path, arguments: &[String]) -> io::Result<Vec<Stri
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let root = shared::workspace_root()?;
+    if !arguments.is_empty() && arguments != ["--write-trace-support"] {
+        return decisions::run(&root, &tracked_files(&root)?, arguments);
+    }
     if !arguments.is_empty() {
         return write_trace_support(&root, arguments);
     }
@@ -1560,6 +1565,25 @@ mod tests {
             request_figures("125,373 requests, and the 125,373-request census"),
             vec![125_373]
         );
+    }
+
+    #[test]
+    fn checking_the_architecture_index_leaves_the_checkout_unchanged() {
+        let index = shared::workspace_root()
+            .expect("the workspace")
+            .join("docs/adr/README.md");
+        let before = fs::read_to_string(&index).ok();
+        let result = super::run(&["--check-architecture-index".to_owned()]);
+        assert!(result.is_ok());
+        let problems = result.expect("read the decisions");
+        if before.is_none() {
+            assert!(
+                problems
+                    .iter()
+                    .any(|line| line.contains("docs/adr/README.md"))
+            );
+        }
+        assert_eq!(fs::read_to_string(index).ok(), before);
     }
 
     #[test]
