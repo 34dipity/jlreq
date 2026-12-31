@@ -20,9 +20,6 @@ use crate::workflow::{Job, Workflow};
 const MIN_CENSUS_FIGURE: u64 = 100;
 const MIN_REQUEST_FIGURE: u64 = 1_000;
 
-/// The archival development log, which records what each entry was written with.
-const ARCHIVAL_LOG: &str = "DEVELOPMENT-HISTORY.md";
-
 /// The repository-hygiene gate exposed by the dispatcher.
 pub(crate) const GATE: Gate = Gate {
     name: "repository",
@@ -604,7 +601,7 @@ fn census_figure_violations(root: &Path, files: &[PathBuf]) -> io::Result<Vec<St
         let relative = shared::repository_path(file, root)?;
         let prose =
             file.extension().is_some_and(|extension| extension == "md") || relative == "Justfile";
-        if !prose || relative == CENSUS_SUMMARY || relative == ARCHIVAL_LOG {
+        if !prose || relative == CENSUS_SUMMARY {
             continue;
         }
         let Ok(source) = fs::read_to_string(file) else {
@@ -1021,13 +1018,13 @@ fn shipped<'a>(path: &str, source: &'a str) -> &'a str {
         .map_or(source, |(shipped, _)| shipped)
 }
 
-/// Whether a tracked file runs recipes or tells a reader to, which a test, a history, and a decision record don't.
+/// Release notes may name recipes that an earlier version used.
 fn runs_recipes(path: &str) -> bool {
     [".md", ".ml", ".rs", ".sh", ".toml", ".yaml", ".yml"]
         .iter()
         .any(|suffix| path.ends_with(suffix))
         && !path.split('/').any(|part| part == "tests")
-        && !["CHANGELOG.md", "DEVELOPMENT-HISTORY.md"].contains(&path)
+        && path != "CHANGELOG.md"
         && !["docs/adr/", "spec/"]
             .iter()
             .any(|directory| path.starts_with(directory))
@@ -2584,5 +2581,27 @@ mod tests {
             fs::read_to_string(root.join(path))
         })?;
         require(milestones.is_empty(), format!("{milestones:#?}"))
+    }
+
+    #[test]
+    fn the_retired_history_path_still_requires_valid_figure_and_recipe_checks() {
+        let history = "DEVELOPMENT-HISTORY.md";
+        let summary = "| `spacing` | 120 |\n| **Total** | 120 |\n";
+        let fixture = crate::write::Scratch::new(
+            "census-prose",
+            &[
+                (super::CENSUS_SUMMARY, summary),
+                (history, "census spacing 999\n"),
+            ],
+        )
+        .expect("write the census fixture");
+        let root = fixture.path();
+        let violations =
+            census_figure_violations(root, &[root.join(history)]).expect("read the documents");
+        let invalid_figure = violations
+            .iter()
+            .any(|line| line.starts_with(history) && line.contains("999"));
+        assert_eq!((super::runs_recipes(history), invalid_figure), (true, true));
+        assert!(!super::runs_recipes("CHANGELOG.md"));
     }
 }
