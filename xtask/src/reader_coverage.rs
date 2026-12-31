@@ -31,11 +31,20 @@ fn usage() -> io::Error {
     )
 }
 
+fn number(value: &str) -> io::Result<usize> {
+    value.parse::<usize>().map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} ({value:?}: {error})", usage()),
+        )
+    })
+}
+
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     if let [action, count] = arguments
         && action == "merge"
     {
-        let total = count.parse::<usize>().map_err(|_| usage())?;
+        let total = number(count)?;
         if total == 0 {
             return Err(usage());
         }
@@ -54,8 +63,8 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let [mode, part, total] = arguments else {
         return Err(usage());
     };
-    let part = part.parse::<usize>().map_err(|_| usage())?;
-    let total = total.parse::<usize>().map_err(|_| usage())?;
+    let part = number(part)?;
+    let total = number(total)?;
     if mode != "run" || !(1..=total).contains(&part) {
         return Err(usage());
     }

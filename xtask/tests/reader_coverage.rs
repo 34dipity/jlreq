@@ -32,3 +32,22 @@ fn the_reader_gate_describes_how_to_combine_the_profiles() {
         assert!(error.to_string().contains("reader-coverage merge TOTAL"));
     }
 }
+
+#[test]
+fn the_reader_gate_identifies_the_invalid_number() {
+    let gate = xtask::gate("reader-coverage").expect("reader coverage");
+    for arguments in [
+        vec!["run", "bad", "3"],
+        vec!["run", "1", "bad"],
+        vec!["merge", "bad"],
+    ] {
+        let args = arguments.into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let error = (gate.run)(&args).expect_err("invalid number");
+        let cause = "bad"
+            .parse::<usize>()
+            .expect_err("invalid integer")
+            .to_string();
+        assert!(error.to_string().contains(&cause));
+        assert!(error.to_string().contains("bad"));
+    }
+}
