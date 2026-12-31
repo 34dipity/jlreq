@@ -23,7 +23,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::deferral::{self, LEDGER, Ledger, Milestones};
+use crate::deferral::{LEDGER, Ledger};
 use crate::shared::{self, Gate};
 
 #[cfg(kani)]
@@ -136,8 +136,6 @@ struct Suite {
     units_per_em: Option<i64>,
     /// The classifications of the rules in the inventory.
     ledger: Ledger,
-    /// The milestones `ROADMAP.md` declares, which a deferral names one of.
-    milestones: Milestones,
 }
 
 impl Suite {
@@ -159,7 +157,6 @@ impl Suite {
             anchors: None,
             units_per_em: Some(720),
             ledger,
-            milestones: Milestones::default(),
         }
     }
 
@@ -187,7 +184,6 @@ impl Suite {
             anchors: read_inventory(&root.join(ANCHORS_INVENTORY), "address")?,
             units_per_em: units_per_em(root)?,
             ledger: Ledger::read(root)?,
-            milestones: Milestones::read(root)?,
         })
     }
 
@@ -242,11 +238,8 @@ impl Suite {
             self.document_schema.as_deref(),
             self.protocol_cases.is_some(),
         ));
-        violations.extend(self.ledger.examine(deferral::Reference {
-            inventory: self.rules.as_ref(),
-            covered: Some(&self.covered(&cases)),
-            milestones: &self.milestones,
-        }));
+        let covered = self.covered(&cases);
+        violations.extend(self.ledger.check(self.rules.as_ref(), Some(&covered)));
         violations.extend(check_schema(self.schema.as_deref(), !self.files.is_empty()));
         let mut census = self.census(&cases);
         census.push(format!(

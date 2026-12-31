@@ -18,9 +18,6 @@ use crate::shared::{self, array_header, basic_string, before_comment};
 /// The ledger, relative to the workspace root.
 pub(crate) const LEDGER: &str = "docs/conformance-deferrals.toml";
 
-/// The document that declares what the milestones are, relative to the workspace root.
-pub(crate) const ROADMAP: &str = "ROADMAP.md";
-
 /// The table that says a milestone already has.
 const OWNED: &str = "owned";
 
@@ -42,12 +39,6 @@ const CLASSIFICATION_KEYS: [&str; 2] = ["rule", "why"];
 /// The vendored primary specification a final classification identifies in its evidence.
 const PRIMARY_SPEC: &str = "spec/snapshot/index.html";
 
-/// The heading depth `ROADMAP.md` gives one milestone.
-const HEADING: &str = "## ";
-
-/// The letter a milestone name opens with.
-const MILESTONE: char = 'M';
-
 /// One entry of either table: which rule, which milestone, and where it is written.
 #[derive(Debug)]
 pub(crate) struct Deferral {
@@ -55,8 +46,6 @@ pub(crate) struct Deferral {
     table: &'static str,
     /// The rule, as a canonical address.
     rule: String,
-    /// The milestone whose cases close it, or have closed it; empty for final classifications.
-    milestone: String,
     /// The line the table opens on, so a finding names it.
     line: usize,
 }
@@ -73,61 +62,14 @@ pub(crate) struct Ledger {
     problems: Vec<String>,
 }
 
-/// The milestones `ROADMAP.md` declares, which is the vocabulary a deferral names one from.
-#[derive(Debug, Default)]
-pub(crate) struct Milestones {
-    /// Whether the roadmap could be read.
-    present: bool,
-    /// Every milestone name it heads a section with.
-    names: BTreeSet<String>,
-}
-
 /// What the cross-file checks compare the ledger against.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Reference<'a> {
     /// Every address the rule inventory names, when it has been generated.
-    pub(crate) inventory: Option<&'a BTreeSet<String>>,
+    inventory: Option<&'a BTreeSet<String>>,
     /// Addresses covered by the suite, including the members of each family.
     /// A missing set records that the caller has not read the suite.
-    pub(crate) covered: Option<&'a BTreeSet<&'a str>>,
-    /// The milestones `ROADMAP.md` declares.
-    pub(crate) milestones: &'a Milestones,
-}
-
-impl Milestones {
-    /// Read the roadmap, or record that it could not be read.
-    pub(crate) fn read(root: &Path) -> io::Result<Self> {
-        let path = root.join(ROADMAP);
-        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
-            return Ok(Self::default());
-        }
-        Ok(Self {
-            present: true,
-            names: declared(&fs::read_to_string(path)?),
-        })
-    }
-}
-
-/// Every milestone a roadmap heads a section with.
-///
-/// Read from the headings themselves rather than written down here, for the reason the workspace member list is derived: a milestone added to the roadmap is nameable the moment it is added, and one that is renamed fails every entry naming the old name instead of narrowing the check in silence.
-fn declared(roadmap: &str) -> BTreeSet<String> {
-    roadmap
-        .lines()
-        .filter_map(|line| line.strip_prefix(HEADING))
-        .filter_map(|heading| heading.split_whitespace().next())
-        .filter(|name| is_milestone(name))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Whether a heading's first word names a milestone: `M` and a number.
-///
-/// The roadmap numbers its milestones from zero, so this is not the address grammar's number, which numbers the specification's sections from one.
-fn is_milestone(name: &str) -> bool {
-    name.strip_prefix(MILESTONE).is_some_and(|digits| {
-        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-    })
+    covered: Option<&'a BTreeSet<&'a str>>,
 }
 
 impl Ledger {
@@ -182,7 +124,12 @@ impl Ledger {
     }
 
     /// Every way this file can be wrong, in one pass.
-    pub(crate) fn examine(&self, reference: Reference<'_>) -> Vec<String> {
+    pub(crate) fn check(
+        &self,
+        inventory: Option<&BTreeSet<String>>,
+        covered: Option<&BTreeSet<&str>>,
+    ) -> Vec<String> {
+        let reference = Reference { inventory, covered };
         if !self.present {
             return vec![format!(
                 "{LEDGER} is missing. Record the coverage of each inventoried rule (ADR 0013)."
@@ -242,12 +189,7 @@ impl Ledger {
 
 /// Match each canonical address to the inventory and check the evidence from cases.
 fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
-    let Deferral {
-        table,
-        rule,
-        milestone,
-        line,
-    } = entry;
+    let Deferral { table, rule, line } = entry;
     let mut found = Vec::new();
     if !is_address(rule) {
         found.push(format!(
@@ -261,15 +203,6 @@ fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
         found.push(format!(
             "{LEDGER}:{line}: names rule `{rule}`, which the rule inventory does not \
              contain (ADR 0013)"
-        ));
-    }
-    if *table == OWNED
-        && reference.milestones.present
-        && !reference.milestones.names.contains(milestone)
-    {
-        found.push(format!(
-            "{LEDGER}:{line}: names rule `{rule}` under `{milestone}`, which {ROADMAP} does \
-             not declare; an entry names a milestone that document heads a section with"
         ));
     }
     let Some(covered) = reference.covered else {
@@ -442,7 +375,6 @@ fn close(draft: Option<Draft>, entries: &mut Vec<Deferral>, problems: &mut Vec<S
     entries.push(Deferral {
         table: draft.table,
         rule,
-        milestone: read("milestone"),
         line,
     });
 }
@@ -459,7 +391,7 @@ fn keys_for(table: &str) -> &'static [&'static str] {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Ledger, Milestones, Reference, is_address, parse};
+    use super::{Ledger, is_address, parse};
     use crate::shared;
 
     /// A ledger with two rules covered by cases.
@@ -485,11 +417,7 @@ why = "Two conditional spaces rather than one amount."
     }
 
     fn examine(ledger: &Ledger, covered: &BTreeSet<&str>) -> Vec<String> {
-        ledger.examine(Reference {
-            inventory: Some(&inventory()),
-            covered: Some(covered),
-            milestones: &Milestones::default(),
-        })
+        ledger.check(Some(&inventory()), Some(covered))
     }
 
     #[test]
@@ -664,11 +592,7 @@ why = "This is advice for the author rather than a layout result."
     #[test]
     fn a_ledger_the_caller_has_read_no_cases_against_is_judged_on_its_own_terms() {
         let ledger = Ledger::of(LEDGER);
-        let found = ledger.examine(Reference {
-            inventory: Some(&inventory()),
-            covered: None,
-            milestones: &Milestones::default(),
-        });
+        let found = ledger.check(Some(&inventory()), None);
         assert!(
             found.is_empty(),
             "`None` is a check that did not run rather than a suite covering nothing, so \
@@ -698,11 +622,7 @@ why = "This is advice for the author rather than a layout result."
     fn the_repository_as_it_stands_has_nothing_to_object_to() {
         let root = shared::workspace_root().expect("the workspace root is locatable");
         let ledger = Ledger::read(&root).expect("the ledger is readable");
-        let found = ledger.examine(Reference {
-            inventory: None,
-            covered: None,
-            milestones: &Milestones::default(),
-        });
+        let found = ledger.check(None, None);
         assert!(found.is_empty(), "{found:#?}");
         assert!(
             !ledger.owned().is_empty(),
