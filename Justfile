@@ -674,7 +674,7 @@ mutation-setup: _mutation-install
     rustup run {{ mutation_toolchain }} cargo fetch --locked
 
 [private]
-_mutants package shard="" run=uuid():
+_mutants package shard="" run=datetime_utc("%Y%m%dt%H%M%S%3fz"):
     RUSTFLAGS="${RUSTFLAGS:-} --cfg jlreq_lean_vectors" rustup run {{ mutation_toolchain }} rust-mutants run --package {{ quote(package) }} {{ if shard == "" { "" } else { "--shard " + quote(shard) } }} --run-id {{ quote(run) }}
     cargo run --quiet --locked -p xtask -- mutation-catalog {{ quote(package) }} {{ quote("reports/mutation" / run / "catalog-v1.json") }}
 

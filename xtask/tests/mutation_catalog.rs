@@ -104,6 +104,17 @@ fn only_full_runs_check_their_own_catalog_with_the_pinned_tools() {
             .and_then(|(_, suffix)| suffix.strip_suffix('\''))
             .expect("run ID");
         assert_ne!(id, "");
+        if plan == &local {
+            assert!(
+                id.strip_suffix('z')
+                    .and_then(|stamp| stamp.split_once('t'))
+                    .is_some_and(|(date, time)| {
+                        date.len() == 8
+                            && time.len() == 9
+                            && date.bytes().chain(time.bytes()).all(|b| b.is_ascii_digit())
+                    })
+            );
+        }
         let check = lines.next().expect("check the catalog");
         let path = format!("mutation-catalog 'jlreq-core' 'reports/mutation/{id}/catalog-v1.json'");
         assert!(check.ends_with(&path), "{check}");
