@@ -666,3 +666,9 @@ fn the_only_required_job_runs_the_ci_recipe() -> Result<(), TestError> {
     ensure_eq!(commands, ["just ci"], "CI must run exactly one recipe");
     Ok(())
 }
+
+#[test]
+fn release_notes_uses_the_rust_gate() {
+    let script = read("scripts/finalize-release.sh").expect("the script is readable");
+    assert!(script.ends_with("exec cargo run --quiet --locked -p xtask -- release-notes \"$@\"\n"));
+}
