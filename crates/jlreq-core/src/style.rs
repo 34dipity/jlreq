@@ -1473,6 +1473,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_question_rejects_an_unknown_answer() {
+        let unknown = "quite-loose";
+        for (question, permitted) in EVERY_ANSWER {
+            assert!(
+                !permitted.contains(&unknown),
+                "{question} permits {unknown}"
+            );
+            let Err(error) = Style::builder().answer(question, unknown) else {
+                panic!("{question} accepted {unknown}");
+            };
+            assert_eq!(error.code(), "style.unknown-answer", "{question}");
+        }
+    }
+
     /// The whole table is one table: every question is named once and no answer is shared between two questions in a way that would let the reader take the wrong arm.
     #[test]
     fn the_answer_table_names_every_question_exactly_once() {
