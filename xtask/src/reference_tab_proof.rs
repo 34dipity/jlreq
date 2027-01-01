@@ -4197,8 +4197,8 @@ mod tests {
             "-> formula_charge_elsewhere\n    | _ -> formula_charge_before_operator",
         ),
         (
-            "Model.single_scalar paragraph.Paragraph.text cluster\n\nlet piece_of",
-            "Model.single_scalar paragraph.Paragraph.text { cluster with first = 0 }\n\nlet piece_of",
+            "Model.single_scalar paragraph.Paragraph.text cluster",
+            "Model.single_scalar paragraph.Paragraph.text { cluster with first = 0 }",
         ),
         (
             "if ordinal < 0 || ordinal >= Array.length clusters then None else Some clusters.(ordinal)",
@@ -4233,18 +4233,10 @@ mod tests {
         ),
     ];
 
-    #[test]
-    #[ignore = "requires the pinned OCaml compiler"]
-    fn typed_formula_predicates_take_classes_from_one_measured_scalar() {
-        let root = shared::workspace_root().expect("workspace");
-        let scratch = write::Scratch::empty("ocaml-construct-break-callers").expect("fixture");
-        let project = scratch.path();
-        super::snapshot(&root, project).expect("production sources");
-        super::prepare_ocaml(project).expect("typed modules");
-        let extract = |mode| typed_json_reader(project, mode);
-        let original = extract("json").expect("production decoder");
-        assert_eq!(original, "json\t127\t1\t2\n");
-        let predicates = &[
+    type FormulaControls = (&'static str, &'static [(&'static str, &'static str)]);
+
+    fn ocaml_formula_controls() -> [FormulaControls; 4] {
+        let predicates: &[(&str, &str)] = &[
             (
                 "Spec.single_has_class scalar Spec.math_symbol",
                 "Spec.single_has_class scalar Spec.math_operator",
@@ -4261,8 +4253,8 @@ mod tests {
                 "is_math_symbol scalar || is_math_operator scalar",
                 "is_math_symbol scalar || is_math_symbol scalar",
             ),
-        ][..];
-        let scalars = &[
+        ];
+        let scalars: &[(&str, &str)] = &[
             (
                 "let width = cluster.last - cluster.first in",
                 "let width = cluster.last + cluster.first in",
@@ -4284,13 +4276,27 @@ mod tests {
                 "Some scalar\n    | _ -> None",
                 "Some scalar\n    | _ -> Some 0",
             ),
-        ][..];
-        for (path, changes) in [
+        ];
+        [
             ("engines/ocaml/lib/construct.ml", predicates),
             ("engines/ocaml/lib/model.ml", scalars),
             ("engines/ocaml/lib/pipeline.ml", OCAML_DISPLAY_BREAKS),
             ("engines/ocaml/lib/paragraph.ml", OCAML_CLUSTER_ORDINALS),
-        ] {
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler"]
+    fn typed_formula_predicates_take_classes_from_one_measured_scalar() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-construct-break-callers").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        let extract = |mode| typed_json_reader(project, mode);
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (path, changes) in ocaml_formula_controls() {
             let file = project.join(path);
             let source = fs::read_to_string(&file).expect("input");
             for &(before, after) in changes {
@@ -10431,6 +10437,13 @@ mod tests {
         for (before, after) in racket_envelope_changes() {
             assert_ne!(before, after);
             assert_eq!(racket.matches(before).count(), 1, "{before}");
+        }
+        for (path, controls) in ocaml_formula_controls() {
+            let text = source(path);
+            for &(before, after) in controls {
+                assert_ne!(before, after);
+                assert_eq!(text.matches(before).count(), 1, "{path}: {before}");
+            }
         }
         for (path, before, _, refusal) in super::SOURCE_REFUSALS {
             assert!(source(path).contains(before), "{path}: {refusal}");
